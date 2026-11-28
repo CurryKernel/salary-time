@@ -47,6 +47,8 @@
     payslipConversion: $('payslipConversion'),
     payslipGross: $('payslipGross'),
     payslipInsurance: $('payslipInsurance'),
+    payslipCumulativeTaxable: $('payslipCumulativeTaxable'),
+    payslipTaxRate: $('payslipTaxRate'),
     payslipTax: $('payslipTax'),
     payslipParty: $('payslipParty'),
     payslipNet: $('payslipNet'),
@@ -68,6 +70,13 @@
     resetBtn: $('resetBtn'),
     baseSalary: $('baseSalary'),
     bonusSalary: $('bonusSalary'),
+    raiseMonth: $('raiseMonth'),
+    raiseBase: $('raiseBase'),
+    raiseBonus: $('raiseBonus'),
+    raiseInsuranceBase: $('raiseInsuranceBase'),
+    raiseAddBtn: $('raiseAddBtn'),
+    raiseList: $('raiseList'),
+    raiseError: $('raiseError'),
     workStart: $('workStart'),
     workEnd: $('workEnd'),
     lunchStart: $('lunchStart'),
@@ -96,8 +105,14 @@
     housingFundValue: $('housingFundValue'),
     housingFundUnit: $('housingFundUnit'),
     insurancePreview: $('insurancePreview'),
-    taxRate: $('taxRate'),
     taxReduction: $('taxReduction'),
+    taxAnchorMonth: $('taxAnchorMonth'),
+    taxAnchorTaxable: $('taxAnchorTaxable'),
+    taxAnchorTaxPaid: $('taxAnchorTaxPaid'),
+    taxBanner: $('taxBanner'),
+    taxCalibrationStatus: $('taxCalibrationStatus'),
+    taxCumulativePreview: $('taxCumulativePreview'),
+    taxRatePreview: $('taxRatePreview'),
     taxPreview: $('taxPreview'),
     partyDues: $('partyDues'),
     alwaysOnTop: $('alwaysOnTop'),
@@ -365,11 +380,18 @@
     setText(ui.previewNet, '¥' + formatMoney(c.netMonthly));
     setText(ui.insurancePreview, '¥' + formatMoney(c.insuranceTotal));
     setText(ui.taxPreview, '¥' + formatMoney(c.taxAmount));
+    setText(ui.taxCumulativePreview, '¥' + formatMoney(c.taxCumulativeTaxable));
+    setText(ui.taxRatePreview, trimNumber(c.taxRateApplied) + '%');
+
+    const calibrated = !!c.taxCalibrated;
+    if (ui.taxBanner) ui.taxBanner.hidden = calibrated;
+    setText(ui.taxCalibrationStatus, calibrated ? '已校准' : '未校准');
 
     const note = '固定月薪 = 基础 + 绩效 = ¥' + formatMoney(c.fixedMonthly) +
       '，按当月 ' + c.monthlyWorkdays + ' 个工作日摊算（日薪 ¥' + formatMoney(c.normalDailyAmount) + '）。' +
       '月末周六自动转调休，不计工资；周末加班可选择转调休或发工资；' +
       '本月兑换配额按加班时薪计入税前。' +
+      '个税按累计预扣法逐月滚算（本月适用 ' + trimNumber(c.taxRateApplied) + '% 档），' +
       '本月到手 = 税前 − 五险一金 − 个税 − 党费。';
     setText(ui.previewNote, note);
   }
@@ -382,8 +404,10 @@
       if (force || document.activeElement !== input) input.value = value;
     };
 
-    setValue(ui.baseSalary, trimNumber(settings.baseSalary));
-    setValue(ui.bonusSalary, trimNumber(settings.bonusSalary));
+    const now = new Date();
+    const salary = Calc.salaryForMonth(settings, now.getFullYear(), now.getMonth());
+    setValue(ui.baseSalary, trimNumber(salary.baseSalary));
+    setValue(ui.bonusSalary, trimNumber(salary.bonusSalary));
     setValue(ui.workStart, settings.workStart);
     setValue(ui.workEnd, settings.workEnd);
     setValue(ui.lunchStart, settings.lunchStart);
@@ -420,8 +444,11 @@
     setText(ui.housingFundUnit, housingFund.mode === 'fixed' ? '元' : '%');
 
     const tax = settings.tax || {};
-    setValue(ui.taxRate, trimNumber(tax.rate));
-    setValue(ui.taxReduction, trimNumber(tax.monthlyReduction));
+    setValue(ui.taxReduction, trimNumber(tax.monthlyReduction || 0));
+    setValue(ui.taxAnchorMonth, tax.anchorMonth || '');
+    setValue(ui.taxAnchorTaxable, tax.anchorTaxable == null ? '' : trimNumber(tax.anchorTaxable));
+    setValue(ui.taxAnchorTaxPaid, tax.anchorTaxPaid == null ? '' : trimNumber(tax.anchorTaxPaid));
+    if (ui.taxAnchorMonth) ui.taxAnchorMonth.max = currentMonthKey();
     setValue(ui.partyDues, trimNumber(settings.partyDues || 0));
 
     ui.themeSelect.value = settings.theme === 'light' ? 'light' : 'dark';
@@ -434,6 +461,8 @@
     setValue(ui.compConversionHours, trimNumber(conversion.hours || 0));
 
     renderOvertimeList();
+    renderRaiseList();
+    if (ui.raiseMonth && !ui.raiseMonth.value) ui.raiseMonth.value = currentMonthKey();
   }
 
   function bindEvents() {
@@ -482,8 +511,9 @@
     ui.doneBtn.addEventListener('click', closeSettings);
     ui.resetBtn.addEventListener('click', resetSettings);
 
-    bindNumber('baseSalary', 'baseSalary', { min: 0, max: 1e9, integer: false });
-    bindNumber('bonusSalary', 'bonusSalary', { min: 0, max: 1e9, integer: false });
+    bindSalaryInput(ui.baseSalary, 'baseSalary');
+    bindSalaryInput(ui.bonusSalary, 'bonusSalary');
+    bindRaiseForm();
 
     bindTime('workStart', 'workStart');
     bindTime('workEnd', 'workEnd');
@@ -526,37 +556,185 @@
     });
   }
 
-  function bindNumber(id, key, spec) {
-    const input = ui[id];
+  /* --------------------------- 薪资 / 调薪记录 --------------------------- */
 
+  function currentMonthKey() {
+    const now = new Date();
+    return now.getFullYear() + '-' + pad2(now.getMonth() + 1);
+  }
+
+  function currentSalary() {
+    const now = new Date();
+    return Calc.salaryForMonth(settings, now.getFullYear(), now.getMonth());
+  }
+
+  // 修改当前月薪 = 追加 / 更新“从本月起”的调薪记录
+  function bindSalaryInput(input, field) {
     input.addEventListener('input', () => {
       const raw = input.value.trim();
-      if (raw === '') {
-        if (spec.emptyIsZero) commit({ [key]: 0 });
-        return;
-      }
-      const n = Number(raw);
-      if (!Number.isFinite(n)) return;
-      const value = spec.integer ? Math.floor(n) : n;
-      if (value < spec.min || value > spec.max) return;
-      commit({ [key]: value });
+      if (raw === '') return;
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0 || value > 1e9) return;
+      commitSalary(field, value);
     });
-
     input.addEventListener('blur', () => {
-      const raw = input.value.trim();
-      if (raw === '') {
-        const fallback = spec.emptyIsZero ? 0 : settings[key];
-        input.value = spec.emptyIsZero ? '' : trimNumber(fallback);
-        commit({ [key]: fallback });
+      const salary = currentSalary();
+      const parsed = Number(input.value);
+      const value = Math.min(1e9, Math.max(0, Number.isFinite(parsed) ? parsed : salary[field]));
+      input.value = trimNumber(value);
+      // 未修改时不登记调薪记录，避免仅仅聚焦再失焦就产生一条记录
+      if (value !== salary[field]) commitSalary(field, value);
+    });
+  }
+
+  function commitSalary(field, value) {
+    const salary = currentSalary();
+    const next = {
+      baseSalary: field === 'baseSalary' ? value : salary.baseSalary,
+      bonusSalary: field === 'bonusSalary' ? value : salary.bonusSalary
+    };
+    const month = currentMonthKey();
+    const raises = (settings.salaryRaises || []).slice();
+    const index = raises.findIndex((item) => item.month === month);
+    if (index >= 0) {
+      raises[index] = Object.assign({}, raises[index], next);
+    } else {
+      raises.push({
+        month,
+        baseSalary: next.baseSalary,
+        bonusSalary: next.bonusSalary,
+        insuranceBase: null
+      });
+    }
+    commitRaises(raises, next);
+  }
+
+  // 调薪记录变化后同步“当前月薪”，保证未命中记录的月份使用同一默认值
+  function commitRaises(raises, salaryPatch) {
+    const now = new Date();
+    const salary = Calc.salaryForMonth(
+      Object.assign({}, settings, { salaryRaises: raises }),
+      now.getFullYear(), now.getMonth());
+    commit(Object.assign({
+      salaryRaises: raises,
+      baseSalary: salary.baseSalary,
+      bonusSalary: salary.bonusSalary
+    }, salaryPatch), { refresh: true });
+  }
+
+  function bindRaiseForm() {
+    if (!ui.raiseAddBtn) return;
+    ui.raiseAddBtn.addEventListener('click', addRaiseRecord);
+    ui.raiseList.addEventListener('click', onRaiseListClick);
+    [ui.raiseMonth, ui.raiseBase, ui.raiseBonus, ui.raiseInsuranceBase].forEach((input) => {
+      input.addEventListener('input', clearRaiseError);
+    });
+    ui.raiseMonth.addEventListener('blur', () => {
+      if (!ui.raiseMonth.value) ui.raiseMonth.value = currentMonthKey();
+    });
+  }
+
+  function addRaiseRecord() {
+    clearRaiseError();
+    const month = ui.raiseMonth.value;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      showRaiseError('请选择生效月份');
+      return;
+    }
+    const salary = currentSalary();
+    const baseRaw = ui.raiseBase.value.trim();
+    const bonusRaw = ui.raiseBonus.value.trim();
+    const baseSalary = baseRaw === '' ? salary.baseSalary : Number(baseRaw);
+    const bonusSalary = bonusRaw === '' ? salary.bonusSalary : Number(bonusRaw);
+    if (!Number.isFinite(baseSalary) || baseSalary < 0 ||
+        !Number.isFinite(bonusSalary) || bonusSalary < 0) {
+      showRaiseError('请填写有效的月薪');
+      return;
+    }
+    const insuranceRaw = ui.raiseInsuranceBase.value.trim();
+    let insuranceBase = null;
+    if (insuranceRaw !== '') {
+      insuranceBase = Number(insuranceRaw);
+      if (!Number.isFinite(insuranceBase) || insuranceBase < 0) {
+        showRaiseError('五险基数需为非负数');
         return;
       }
-      const n = Number(raw);
-      let value = Number.isFinite(n) ? n : settings[key];
-      if (spec.integer) value = Math.floor(value);
-      value = Math.min(spec.max, Math.max(spec.min, value));
-      input.value = spec.emptyIsZero && value === 0 ? '' : trimNumber(value);
-      commit({ [key]: value });
+    }
+
+    const raises = (settings.salaryRaises || []).filter((item) => item.month !== month);
+    raises.push({
+      month,
+      baseSalary: Math.min(1e9, baseSalary),
+      bonusSalary: Math.min(1e9, bonusSalary),
+      insuranceBase: insuranceBase == null ? null : Math.min(1e9, insuranceBase)
     });
+    raises.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+
+    ui.raiseMonth.value = currentMonthKey();
+    ui.raiseBase.value = '';
+    ui.raiseBonus.value = '';
+    ui.raiseInsuranceBase.value = '';
+    commitRaises(raises);
+  }
+
+  function onRaiseListClick(event) {
+    const button = event.target.closest('.raise-remove');
+    if (!button) return;
+    const month = button.dataset.month;
+    const raises = (settings.salaryRaises || []).filter((item) => item.month !== month);
+    commitRaises(raises);
+  }
+
+  function renderRaiseList() {
+    if (!ui.raiseList) return;
+    ui.raiseList.textContent = '';
+    const raises = Array.isArray(settings.salaryRaises) ? settings.salaryRaises : [];
+    if (raises.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'raise-empty';
+      empty.textContent = '暂无调薪记录';
+      ui.raiseList.appendChild(empty);
+      return;
+    }
+    raises.forEach((record) => {
+      const parsed = Calc.parseMonthKey(record.month);
+      if (!parsed) return;
+      const item = document.createElement('li');
+      item.className = 'raise-item';
+
+      const label = document.createElement('span');
+      label.className = 'raise-month-label';
+      label.textContent = parsed.year + '年' + (parsed.month + 1) + '月';
+
+      const detail = document.createElement('span');
+      detail.className = 'raise-detail';
+      detail.textContent = '基础 ¥' + formatMoney(record.baseSalary) +
+        ' · 绩效 ¥' + formatMoney(record.bonusSalary) +
+        (record.insuranceBase != null ? ' · 五险基数 ¥' + formatMoney(record.insuranceBase) : '');
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'raise-remove';
+      remove.dataset.month = record.month;
+      remove.title = '删除该调薪记录';
+      remove.setAttribute('aria-label', '删除 ' + record.month + ' 的调薪记录');
+      remove.textContent = '×';
+
+      item.append(label, detail, remove);
+      ui.raiseList.appendChild(item);
+    });
+  }
+
+  function showRaiseError(message) {
+    if (!ui.raiseError) return;
+    ui.raiseError.textContent = message;
+    ui.raiseError.hidden = false;
+  }
+
+  function clearRaiseError() {
+    if (!ui.raiseError) return;
+    ui.raiseError.hidden = true;
+    ui.raiseError.textContent = '';
   }
 
   function bindTime(id, key) {
@@ -937,16 +1115,7 @@
     bindInsuranceItem('housingFund', ui.housingFundEnabled, ui.housingFundMode,
       ui.housingFundValue, ui.housingFundUnit);
 
-    ui.taxRate.addEventListener('input', () => {
-      const value = Number(ui.taxRate.value);
-      if (!Number.isFinite(value) || value < 0 || value > 100) return;
-      commit({ tax: Object.assign({}, settings.tax, { rate: value }) }, { refresh: true });
-    });
-    ui.taxRate.addEventListener('blur', () => {
-      const value = Math.min(100, Math.max(0, Number(ui.taxRate.value) || 0));
-      ui.taxRate.value = trimNumber(value);
-      commit({ tax: Object.assign({}, settings.tax, { rate: value }) }, { refresh: true });
-    });
+    bindTaxCalibration();
 
     ui.taxReduction.addEventListener('input', () => {
       const value = Number(ui.taxReduction.value);
@@ -969,6 +1138,62 @@
       const value = Math.min(1e9, Math.max(0, Number(ui.partyDues.value) || 0));
       ui.partyDues.value = trimNumber(value);
       commit({ partyDues: value });
+    });
+  }
+
+  function patchTax(changes) {
+    commit({ tax: Object.assign({}, settings.tax, changes) }, { refresh: true });
+  }
+
+  function bindTaxCalibration() {
+    if (!ui.taxAnchorMonth) return;
+
+    const readAnchorMonth = () => {
+      const value = /^\d{4}-(0[1-9]|1[0-2])$/.test(ui.taxAnchorMonth.value)
+        ? ui.taxAnchorMonth.value : '';
+      // 校准月份不能晚于当前月：个税 APP 只能查到已发生月份
+      return value && value <= currentMonthKey() ? value : '';
+    };
+
+    ui.taxAnchorMonth.addEventListener('change', () => {
+      const value = readAnchorMonth();
+      if (!value && ui.taxAnchorMonth.value) {
+        ui.taxAnchorMonth.value = (settings.tax && settings.tax.anchorMonth) || '';
+        return;
+      }
+      patchTax({ anchorMonth: value });
+    });
+    ui.taxAnchorMonth.addEventListener('blur', () => {
+      const value = readAnchorMonth();
+      if (!value) ui.taxAnchorMonth.value = (settings.tax && settings.tax.anchorMonth) || '';
+      patchTax({ anchorMonth: value });
+    });
+
+    bindOptionalAmount(ui.taxAnchorTaxable, 'anchorTaxable');
+    bindOptionalAmount(ui.taxAnchorTaxPaid, 'anchorTaxPaid');
+  }
+
+  function bindOptionalAmount(input, key) {
+    input.addEventListener('input', () => {
+      const raw = input.value.trim();
+      if (raw === '') {
+        patchTax({ [key]: null });
+        return;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) return;
+      patchTax({ [key]: Math.min(1e12, value) });
+    });
+    input.addEventListener('blur', () => {
+      const raw = input.value.trim();
+      if (raw === '') {
+        input.value = '';
+        patchTax({ [key]: null });
+        return;
+      }
+      const value = Math.min(1e12, Math.max(0, Number(raw) || 0));
+      input.value = trimNumber(value);
+      patchTax({ [key]: value });
     });
   }
 
@@ -1063,6 +1288,7 @@
     computed = Calc.compute(new Date(), settings);
     render();
     if (Object.prototype.hasOwnProperty.call(patch, 'overtimeDays')) renderOvertimeList();
+    if (Object.prototype.hasOwnProperty.call(patch, 'salaryRaises')) renderRaiseList();
     scheduleSave();
   }
 
@@ -1335,7 +1561,8 @@
 
     setText(ui.payslipHint,
       year + '年' + (month + 1) + '月 · ' +
-      (isCurrent ? '当月预计工资单' : '工资单（按当前设置重算）'));
+      (isCurrent ? '当月预计工资单' : '工资单（按当前设置重算）') +
+      ' · 个税' + (c.taxSource === 'calibrated' ? '校准值' : '模拟值'));
     setText(ui.payslipFixed, '¥' + formatMoney(c.fixedMonthly));
     setText(ui.payslipDailyLabel, '工作日日薪（' + c.monthlyWorkdays + ' 天）');
     setText(ui.payslipDaily, '¥' + formatMoney(c.normalDailyAmount));
@@ -1354,6 +1581,8 @@
     }
     setText(ui.payslipGross, '¥' + formatMoney(c.monthProjected));
     setText(ui.payslipInsurance, '¥' + formatMoney(c.insuranceTotal));
+    setText(ui.payslipCumulativeTaxable, '¥' + formatMoney(c.taxCumulativeTaxable));
+    setText(ui.payslipTaxRate, trimNumber(c.taxRateApplied) + '%');
     setText(ui.payslipTax, '¥' + formatMoney(c.taxAmount));
     setText(ui.payslipParty, '¥' + formatMoney(c.partyDues));
     setText(ui.payslipNet, '¥' + formatMoney(c.netMonthly));

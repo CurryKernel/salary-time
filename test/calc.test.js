@@ -329,33 +329,39 @@ test('五险一金：关闭项目后不扣款', () => {
   near(result.insuranceTotal, 1000);
 });
 
-test('个税与到手：默认不含月末周六工资', () => {
+test('个税与到手：默认不含月末周六工资（累计预扣法）', () => {
   const s = settings();
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
-  near(result.taxRate, 10);
+  near(result.taxRateApplied, 20);
   near(result.taxReduction, 0);
   near(result.monthProjected, 25000);
   near(result.taxBase, 16900);
-  near(result.taxAmount, 1690);
+  near(result.taxCumulativeTaxable, 185900);
+  near(result.taxCumulativeTax, 20260);
+  near(result.taxAmount, 3380);
   near(result.partyDues, 0);
-  near(result.netMonthly, 20210);
+  near(result.netMonthly, 18520);
+  assert.equal(result.taxSource, 'simulated');
+  assert.equal(result.taxCalibrated, false);
 });
 
-test('个税：每月减免额度增加后个税减少', () => {
+test('个税：专项附加扣除（每月）增加后个税减少', () => {
   const s = settings({ tax: { rate: 10, monthlyReduction: 2000 } });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   near(result.taxBase, 14900);
-  near(result.taxAmount, 1490);
-  near(result.netMonthly, 20410);
+  near(result.taxCumulativeTaxable, 163900);
+  near(result.taxCumulativeTax, 15860);
+  near(result.taxAmount, 2980);
+  near(result.netMonthly, 18920);
 });
 
 test('党费：在个税后扣除，不影响计税基数', () => {
   const s = settings({ partyDues: 150 });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   near(result.taxBase, 16900);
-  near(result.taxAmount, 1690);
+  near(result.taxAmount, 3380);
   near(result.partyDues, 150);
-  near(result.netMonthly, 20210 - 150);
+  near(result.netMonthly, 18520 - 150);
 });
 
 test('本月到手：发钱的加班费计入税前与个税', () => {
@@ -365,8 +371,8 @@ test('本月到手：发钱的加班费计入税前与个税', () => {
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   near(result.monthProjected, 25000 + overtimeHourly(20000, 21.75) * 3.5);
   near(result.taxBase, 17704.60);
-  near(result.taxAmount, 1770.46);
-  near(result.netMonthly, 20934.14);
+  near(result.taxAmount, 3540.92);
+  near(result.netMonthly, 19163.68);
 });
 
 test('本月到手：转调休的加班费不计税前', () => {
@@ -377,8 +383,8 @@ test('本月到手：转调休的加班费不计税前', () => {
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   near(result.monthProjected, 25000);
   near(result.taxBase, 16900);
-  near(result.taxAmount, 1690);
-  near(result.netMonthly, 20110);
+  near(result.taxAmount, 3380);
+  near(result.netMonthly, 18420);
 });
 
 test('本月兑换配额：按加班时薪把小时数兑换为工资', () => {
@@ -395,9 +401,8 @@ test('本月兑换配额：按加班时薪把小时数兑换为工资', () => {
   near(result.monthly,
     8 * normalDaily(20000, 5000, 21) + conversionPay);
   near(result.taxBase, 25000 + conversionPay - 3100 - 5000);
-  near(result.taxAmount, round2((25000 + conversionPay - 3100 - 5000) * 0.1));
-  near(result.netMonthly,
-    25000 + conversionPay - 3100 - result.taxAmount);
+  near(result.taxAmount, 3494.94);
+  near(result.netMonthly, 18979.77);
 });
 
 test('本月兑换配额：关闭时不兑换，即使填了小时数', () => {
@@ -406,7 +411,7 @@ test('本月兑换配额：关闭时不兑换，即使填了小时数', () => {
   near(result.conversionHours, 0);
   near(result.conversionPay, 0);
   near(result.monthProjected, 25000);
-  near(result.netMonthly, 20210);
+  near(result.netMonthly, 18520);
 });
 
 test('本月兑换配额与党费同时生效', () => {
@@ -416,10 +421,10 @@ test('本月兑换配额与党费同时生效', () => {
   });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   const conversionPay = 574.71;
-  const taxAmount = round2((25000 + conversionPay - 3100 - 5000) * 0.1);
   near(result.conversionPay, conversionPay);
   near(result.partyDues, 100);
-  near(result.netMonthly, 25000 + conversionPay - 3100 - taxAmount - 100);
+  near(result.taxAmount, 3494.94);
+  near(result.netMonthly, 18879.77);
 });
 
 test('扣除超过税前收入时，个税与到手均为 0', () => {
@@ -431,8 +436,9 @@ test('扣除超过税前收入时，个税与到手均为 0', () => {
     }
   });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
-  near(result.taxBase, 0);
+  near(result.taxBase, -981000);
   near(result.taxAmount, 0);
+  near(result.taxCumulativeTax, 0);
   near(result.netMonthly, 0);
 });
 
@@ -443,6 +449,10 @@ test('旧配置缺少五险一金、个税与党费时使用默认值', () => {
   near(s.insurance.housingFund.ratio, 5);
   near(s.tax.rate, 10);
   assert.equal(s.tax.monthlyReduction, 0);
+  assert.equal(s.tax.anchorMonth, '');
+  assert.equal(s.tax.anchorTaxable, null);
+  assert.equal(s.tax.anchorTaxPaid, null);
+  assert.deepEqual(s.salaryRaises, []);
   assert.equal(s.partyDues, 0);
 });
 
@@ -489,4 +499,165 @@ test('加班休息时段缺失或非法时使用默认值', () => {
   assert.equal(s.overtimeRests[0].end, '20:00');
   assert.equal(s.overtimeRests[1].start, '18:00');
   assert.equal(s.overtimeRests[1].end, '18:30');
+});
+
+/* ------------------------- 累计预扣法个税 ------------------------- */
+
+test('累计预扣率表：单档 30,000 适用 3%，累计税 900', () => {
+  const result = calc.cumulativeTaxFor(30000);
+  assert.equal(result.rate, 3);
+  assert.equal(result.quickDeduction, 0);
+  near(result.tax, 900);
+});
+
+test('累计预扣率表：跨档 100,000 应扣 100,000×10% − 2,520 = 7,480', () => {
+  const result = calc.cumulativeTaxFor(100000);
+  assert.equal(result.rate, 10);
+  assert.equal(result.quickDeduction, 2520);
+  near(result.tax, 7480);
+});
+
+test('爬档：收入不变的月份个税逐月上升，跨 36,000 当月跳档', () => {
+  const s = settings();
+  const monthlyTaxes = [];
+  const rates = [];
+  for (let month = 0; month < 12; month++) {
+    const result = calc.compute(new Date(2026, month, 28, 12), s);
+    monthlyTaxes.push(result.taxAmount);
+    rates.push(result.taxRateApplied);
+  }
+  assert.deepEqual(monthlyTaxes,
+    [507, 507, 1536, 1690, 1690, 1690, 1690, 1690, 2500, 3380, 3380, 3380]);
+  assert.deepEqual(rates, [3, 3, 10, 10, 10, 10, 10, 10, 20, 20, 20, 20]);
+  near(calc.compute(new Date(2026, 11, 28, 12), s).taxCumulativeTax, 23640);
+});
+
+test('锚点滚算：锚点累计 (90,000 / 2,270)，之后两个月与手工推算一致', () => {
+  const s = settings({
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      anchorMonth: '2026-09',
+      anchorTaxable: 90000,
+      anchorTaxPaid: 2270
+    }
+  });
+  const september = calc.compute(new Date(2026, 8, 28, 12), s);
+  near(september.taxCumulativeTaxable, 90000);
+  near(september.taxCumulativeTax, 2270);
+  assert.equal(september.taxSource, 'calibrated');
+
+  const october = calc.compute(new Date(2026, 9, 28, 12), s);
+  near(october.taxCumulativeTaxable, 106900);
+  near(october.taxCumulativeTax, 8170);
+  near(october.taxAmount, 5900);
+  assert.equal(october.taxSource, 'calibrated');
+
+  const november = calc.compute(new Date(2026, 10, 28, 12), s);
+  near(november.taxCumulativeTaxable, 123800);
+  near(november.taxCumulativeTax, 9860);
+  near(november.taxAmount, 1690);
+});
+
+test('多次调薪：7 月与 10 月各按生效月份取对应月薪', () => {
+  const s = settings({
+    salaryRaises: [
+      { month: '2026-07', baseSalary: 22000, bonusSalary: 6000, insuranceBase: null },
+      { month: '2026-10', baseSalary: 26000, bonusSalary: 7000, insuranceBase: null }
+    ]
+  });
+  const june = calc.compute(new Date(2026, 5, 28, 12), s);
+  near(june.fixedMonthly, 25000);
+  near(june.insuranceTotal, 3100);
+
+  const july = calc.compute(new Date(2026, 6, 28, 12), s);
+  near(july.fixedMonthly, 28000);
+  near(july.insuranceTotal, 3410);
+  near(july.taxBase, 19590);
+
+  const october = calc.compute(new Date(2026, 9, 28, 12), s);
+  near(october.fixedMonthly, 33000);
+  near(october.insuranceTotal, 4030);
+  near(october.taxBase, 23970);
+  near(october.taxCumulativeTaxable, 184140);
+  near(october.taxAmount, 4794);
+});
+
+test('调薪记录：同月去重、按月份排序，非法记录被忽略', () => {
+  const normalized = calc.normalizeSalaryRaises([
+    { month: '2026-10', baseSalary: 26000, bonusSalary: 7000 },
+    { month: '2026-07', baseSalary: 22000, bonusSalary: 6000, insuranceBase: 22000 },
+    { month: '2026-07', baseSalary: 23000, bonusSalary: 6500 },
+    { month: '2026-13', baseSalary: 1, bonusSalary: 1 },
+    { month: 'abc' }
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].month, '2026-07');
+  near(normalized[0].baseSalary, 23000);
+  assert.equal(normalized[0].insuranceBase, null);
+  assert.equal(normalized[1].month, '2026-10');
+});
+
+test('负数月：累计所得额下降，月税允许为负（退税）', () => {
+  const s = settings({
+    salaryRaises: [{ month: '2026-03', baseSalary: 0, bonusSalary: 0, insuranceBase: null }]
+  });
+  const march = calc.compute(new Date(2026, 2, 28, 12), s);
+  near(march.taxBase, -5000);
+  near(march.taxCumulativeTaxable, 28800);
+  near(march.taxCumulativeTax, 864);
+  near(march.taxAmount, -150);
+  near(march.netMonthly, 150);
+});
+
+test('跨年归零：锚点属于上一年时，今年 1 月从零开始', () => {
+  const s = settings({
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      anchorMonth: '2025-12',
+      anchorTaxable: 100000,
+      anchorTaxPaid: 5000
+    }
+  });
+  const january = calc.compute(new Date(2027, 0, 28, 12), s);
+  near(january.taxCumulativeTaxable, 16900);
+  near(january.taxCumulativeTax, 507);
+  near(january.taxAmount, 507);
+  assert.equal(january.taxSource, 'simulated');
+  assert.equal(calc.isTaxCalibrated(s, new Date(2027, 0, 20)), false);
+});
+
+test('未校准降级：从当年 1 月滚算，与“入职即当前配置”一致', () => {
+  const s = settings();
+  const november = calc.compute(new Date(2026, 10, 28, 12), s);
+  near(november.taxCumulativeTaxable, 185900);
+  near(november.taxCumulativeTax, 20260);
+  near(november.taxAmount, 3380);
+  assert.equal(november.taxSource, 'simulated');
+  assert.equal(calc.isTaxCalibrated(s, new Date(2026, 10, 20)), false);
+});
+
+test('旧字段迁移：存在 tax.rate 不崩溃、不参与计算', () => {
+  const legacy = settings({ tax: { rate: 25, monthlyReduction: 0 } });
+  const normalized = calc.normalizeSettings(legacy);
+  near(normalized.tax.rate, 25);
+  const november = calc.compute(new Date(2026, 10, 28, 12), legacy);
+  near(november.taxAmount, 3380);
+  near(november.taxCumulativeTax, 20260);
+});
+
+test('调薪记录可选填新的五险一金基数', () => {
+  const s = settings({
+    salaryRaises: [
+      { month: '2026-07', baseSalary: 22000, bonusSalary: 6000, insuranceBase: 30000 }
+    ]
+  });
+  const july = calc.compute(new Date(2026, 6, 28, 12), s);
+  near(july.insuranceBase, 30000);
+  near(july.insuranceTotal, 4650);
+  near(july.taxBase, 18350);
+  const june = calc.compute(new Date(2026, 5, 28, 12), s);
+  near(june.insuranceBase, 20000);
+  near(june.insuranceTotal, 3100);
 });

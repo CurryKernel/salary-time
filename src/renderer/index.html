@@ -115,6 +115,9 @@
     <!-- 设置界面 -->
     <main class="view settings-view" id="settingsView" hidden>
       <div class="settings-scroll">
+        <p class="tax-banner" id="taxBanner" hidden>
+          个税已改为累计预扣法自动计算，请填写校准信息。未校准：历史月份按当前配置模拟，可能与实际有出入。
+        </p>
         <section class="group">
           <h3>薪资设置</h3>
           <div class="grid2">
@@ -135,6 +138,42 @@
               </span>
             </label>
           </div>
+          <p class="hint">以上为当前月薪。修改会登记为「从本月起」的调薪记录；没有命中调薪记录的月份使用当前月薪。</p>
+
+          <div class="field-row">
+            <span class="field-label">调薪历史 <em>年中涨薪请在此登记</em></span>
+          </div>
+          <div class="raise-form">
+            <label class="field">
+              <span class="field-label">基础工资</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="raiseBase" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">绩效工资</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="raiseBonus" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">生效月份</span>
+              <span class="input-box"><input id="raiseMonth" type="month" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">五险一金基数 <em>选填</em></span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="raiseInsuranceBase" type="number" min="0" step="100" inputmode="decimal" placeholder="沿用当前基数" autocomplete="off">
+              </span>
+            </label>
+            <button type="button" class="btn add" id="raiseAddBtn">添加调薪记录</button>
+          </div>
+          <ul class="raise-list" id="raiseList"></ul>
+          <p class="hint overtime-error" id="raiseError" hidden></p>
+          <p class="hint">按生效月份分段计算当月月薪：当月取「生效月份 ≤ 当月」的最近一条记录；调薪时若五险一金基数也变化，可在记录中选填新基数，留空则沿用当前基数。</p>
         </section>
 
         <section class="group">
@@ -195,54 +234,58 @@
 
         <section class="group">
           <h3>个税</h3>
+          <div class="field-row">
+            <span class="field-label">专项附加扣除（每月）</span>
+            <span class="input-box compact">
+              <span class="prefix">¥</span>
+              <input id="taxReduction" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+            </span>
+          </div>
+          <p class="hint">即个税 APP 中的专项附加扣除（子女教育 / 房贷利息 / 赡养老人等）每月合计额度，请按 <b>个人所得税 APP → 专项附加扣除填报</b> 的每月总额填写。</p>
+
+          <div class="field-row">
+            <span class="field-label">个税校准 <em>从个税 APP 抄录一次即可</em></span>
+            <b class="readonly-value" id="taxCalibrationStatus">未校准</b>
+          </div>
           <div class="grid2">
             <label class="field">
-              <span class="field-label">个税税率</span>
-              <span class="input-box">
-                <input id="taxRate" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off">
-                <span class="suffix">%</span>
-              </span>
+              <span class="field-label">校准月份</span>
+              <span class="input-box"><input id="taxAnchorMonth" type="month" autocomplete="off"></span>
             </label>
             <label class="field">
-              <span class="field-label">每月减免额度</span>
+              <span class="field-label">累计应纳税所得额（截至校准月）</span>
               <span class="input-box">
                 <span class="prefix">¥</span>
-                <input id="taxReduction" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+                <input id="taxAnchorTaxable" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field field-wide">
+              <span class="field-label">累计已预扣税额（截至校准月）</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="taxAnchorTaxPaid" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
               </span>
             </label>
           </div>
+          <p class="hint">请打开 <b>个人所得税 APP → 办税 → 收入纳税明细查询（或“收入”页）</b>，选择最新一期月份，抄录其中的「累计应纳税所得额」和「累计已缴税额」。APP 数据通常比发薪晚一至两个月，用能看到的最晚一期即可；之后的月份由程序按本地配置逐月滚算。</p>
+
           <div class="field-row">
             <span class="field-label">每月减除费用</span>
             <span class="readonly-value">¥5,000.00</span>
           </div>
           <div class="field-row">
+            <span class="field-label">本月累计应纳税所得额</span>
+            <b class="readonly-value" id="taxCumulativePreview">¥0.00</b>
+          </div>
+          <div class="field-row">
+            <span class="field-label">本月适用预扣率</span>
+            <b class="readonly-value" id="taxRatePreview">3%</b>
+          </div>
+          <div class="field-row">
             <span class="field-label">本月个税</span>
             <b class="readonly-value" id="taxPreview">¥0.00</b>
           </div>
-          <p class="hint">简化估算：个税 = max(0, 税前 − 五险一金 − 5,000 − 减免额度) × 税率。减免额度用于专项附加扣除等。</p>
-        </section>
-
-        <section class="group">
-          <h3>工作时间</h3>
-          <div class="grid2">
-            <label class="field">
-              <span class="field-label">上班时间</span>
-              <span class="input-box"><input id="workStart" type="time" step="60"></span>
-            </label>
-            <label class="field">
-              <span class="field-label">下班时间</span>
-              <span class="input-box"><input id="workEnd" type="time" step="60"></span>
-            </label>
-            <label class="field">
-              <span class="field-label">午休开始</span>
-              <span class="input-box"><input id="lunchStart" type="time" step="60"></span>
-            </label>
-            <label class="field">
-              <span class="field-label">午休结束</span>
-              <span class="input-box"><input id="lunchEnd" type="time" step="60"></span>
-            </label>
-          </div>
-          <p class="hint">午休时段不计薪；下班后今日金额保持满额。</p>
+          <p class="hint">居民工资薪金按累计预扣法计算：累计应扣税 = 累计应纳税所得额 × 预扣率 − 速算扣除数，本月个税 = 本月累计应扣税 − 上月累计应扣税。每年 1 月自动从零开始，年内调薪按调薪历史分段计算。</p>
         </section>
 
         <section class="group">
@@ -311,6 +354,53 @@
         </section>
 
         <section class="group">
+          <h3>工作时间</h3>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">上班时间</span>
+              <span class="input-box"><input id="workStart" type="time" step="60"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">下班时间</span>
+              <span class="input-box"><input id="workEnd" type="time" step="60"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">午休开始</span>
+              <span class="input-box"><input id="lunchStart" type="time" step="60"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">午休结束</span>
+              <span class="input-box"><input id="lunchEnd" type="time" step="60"></span>
+            </label>
+          </div>
+          <p class="hint">午休时段不计薪；下班后今日金额保持满额。</p>
+        </section>
+
+        <section class="group">
+          <h3>外观</h3>
+          <div class="field-row">
+            <span class="field-label">主题</span>
+            <select class="mode-select" id="themeSelect">
+              <option value="dark">深色</option>
+              <option value="light">浅色</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <span class="field-label">自定义背景图</span>
+            <span class="bg-actions">
+              <button type="button" class="btn mini ghost" id="bgPickBtn">选择图片</button>
+              <button type="button" class="btn mini ghost" id="bgClearBtn">清除</button>
+            </span>
+            <input type="file" id="bgFileInput" accept="image/*" hidden>
+          </div>
+          <div class="field-row" id="bgOpacityRow" hidden>
+            <span class="field-label">背景不透明度 <em id="bgOpacityValue">55%</em></span>
+            <input type="range" id="bgOpacity" min="0" max="100" step="1" class="opacity-range">
+          </div>
+          <p class="hint">浅色主题适合浅色桌面；自定义背景图会压缩后保存在本地设置中。</p>
+        </section>
+
+        <section class="group">
           <h3>系统</h3>
           <label class="switch-row">
             <span class="switch-copy"><span class="switch-title">始终置顶</span></span>
@@ -336,30 +426,6 @@
             <input type="checkbox" class="switch" id="autoInstallUpdates">
           </label>
           <p class="hint" id="updateStatus">联网时每天凌晨检查一次；开启静默安装后会自动更新并重启。</p>
-        </section>
-
-        <section class="group">
-          <h3>外观</h3>
-          <div class="field-row">
-            <span class="field-label">主题</span>
-            <select class="mode-select" id="themeSelect">
-              <option value="dark">深色</option>
-              <option value="light">浅色</option>
-            </select>
-          </div>
-          <div class="field-row">
-            <span class="field-label">自定义背景图</span>
-            <span class="bg-actions">
-              <button type="button" class="btn mini ghost" id="bgPickBtn">选择图片</button>
-              <button type="button" class="btn mini ghost" id="bgClearBtn">清除</button>
-            </span>
-            <input type="file" id="bgFileInput" accept="image/*" hidden>
-          </div>
-          <div class="field-row" id="bgOpacityRow" hidden>
-            <span class="field-label">背景不透明度 <em id="bgOpacityValue">55%</em></span>
-            <input type="range" id="bgOpacity" min="0" max="100" step="1" class="opacity-range">
-          </div>
-          <p class="hint">浅色主题适合浅色桌面；自定义背景图会压缩后保存在本地设置中。</p>
         </section>
 
         <section class="preview">
@@ -406,6 +472,8 @@
           <div class="preview-row" id="payslipConversionRow" hidden><span id="payslipConversionLabel">调休兑换</span><b id="payslipConversion">¥0.00</b></div>
           <div class="preview-row"><span>本月税前</span><b id="payslipGross">¥0.00</b></div>
           <div class="preview-row"><span>五险一金（个人）</span><b id="payslipInsurance">¥0.00</b></div>
+          <div class="preview-row"><span>累计应纳税所得额</span><b id="payslipCumulativeTaxable">¥0.00</b></div>
+          <div class="preview-row"><span>本月适用预扣率</span><b id="payslipTaxRate">3%</b></div>
           <div class="preview-row"><span>本月个税</span><b id="payslipTax">¥0.00</b></div>
           <div class="preview-row"><span>党费</span><b id="payslipParty">¥0.00</b></div>
           <div class="preview-row payslip-net"><span>本月到手</span><b id="payslipNet">¥0.00</b></div>
@@ -413,8 +481,8 @@
 
         <section class="group">
           <h3>说明</h3>
-          <p class="hint">工资单按本机保存的薪资设置与加班记录计算；修改设置后，历史月份会按当前设置重新计算，暂不做月度快照。</p>
-          <p class="hint">2027 年起按累计收入自动计算个税、以及「本月加班费次月发放」的规则尚未实现，当前个税仍按设置中的固定税率估算。</p>
+          <p class="hint">工资单按本机保存的薪资设置、调薪记录与加班记录计算；修改设置后，历史月份会按当前设置重新计算，暂不做月度快照。</p>
+          <p class="hint">锚点月份及之后的个税为「校准值」，锚点之前的月份为「模拟值」。个税采用居民工资薪金累计预扣法，每年 1 月自动从零开始。</p>
         </section>
       </div>
 

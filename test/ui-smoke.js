@@ -138,7 +138,12 @@ async function main() {
     mainHidden: document.getElementById('mainView').hidden,
     social: document.getElementById('socialValue').value,
     housing: document.getElementById('housingFundValue').value,
-    taxRate: document.getElementById('taxRate').value,
+    taxReduction: document.getElementById('taxReduction').value,
+    taxAnchorMonth: document.getElementById('taxAnchorMonth').value,
+    taxAnchorTaxable: document.getElementById('taxAnchorTaxable').value,
+    taxAnchorTaxPaid: document.getElementById('taxAnchorTaxPaid').value,
+    taxBannerHidden: document.getElementById('taxBanner').hidden,
+    taxStatus: document.getElementById('taxCalibrationStatus').textContent,
     insurancePreview: document.getElementById('insurancePreview').textContent,
     version: document.getElementById('currentVersion').textContent,
     autoUpdate: document.getElementById('autoUpdateCheck').checked,
@@ -155,7 +160,12 @@ async function main() {
     state.social + ' / ' + state.housing);
   ok('五险一金默认合计 3,100', state.insurancePreview === '¥3,100.00', state.insurancePreview);
   ok('党费默认 0', state.partyDues === '0', state.partyDues);
-  ok('个税默认税率 10%', state.taxRate === '10', state.taxRate);
+  ok('专项附加扣除默认 0 且未校准',
+    state.taxReduction === '0' && state.taxAnchorMonth === '' &&
+    state.taxAnchorTaxable === '' && state.taxAnchorTaxPaid === '' &&
+    state.taxBannerHidden === false && state.taxStatus === '未校准',
+    [state.taxReduction, state.taxAnchorMonth, state.taxAnchorTaxable,
+      state.taxAnchorTaxPaid, state.taxBannerHidden, state.taxStatus].join(' / '));
   ok('显示当前版本且默认自动检查更新',
     state.version === 'v1.0.0' && state.autoUpdate === true,
     state.version + ' / ' + state.autoUpdate);
@@ -163,6 +173,63 @@ async function main() {
   ok('加班休息时段默认 12:00–13:30、18:00–18:30',
     state.rest1Start === '12:00' && state.rest1End === '13:30' &&
     state.rest2Start === '18:00' && state.rest2End === '18:30');
+
+  // 个税校准
+  await run(`(() => {
+    const now = new Date();
+    const month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    const anchorMonth = document.getElementById('taxAnchorMonth');
+    anchorMonth.value = month;
+    anchorMonth.dispatchEvent(new Event('change', { bubbles: true }));
+    const taxable = document.getElementById('taxAnchorTaxable');
+    taxable.value = '100000';
+    taxable.dispatchEvent(new Event('input', { bubbles: true }));
+    const paid = document.getElementById('taxAnchorTaxPaid');
+    paid.value = '5000';
+    paid.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    bannerHidden: document.getElementById('taxBanner').hidden,
+    status: document.getElementById('taxCalibrationStatus').textContent,
+    cumulative: document.getElementById('taxCumulativePreview').textContent,
+    rate: document.getElementById('taxRatePreview').textContent
+  })`);
+  ok('填写个税校准后显示已校准并隐藏提示',
+    state.bannerHidden === true && state.status === '已校准',
+    state.bannerHidden + ' / ' + state.status);
+  ok('个税预览显示累计应纳税所得额与预扣率',
+    state.cumulative === '¥100,000.00' && state.rate === '10%',
+    state.cumulative + ' / ' + state.rate);
+  ok('个税校准已持久化',
+    calls.saves.some((p) => p.tax && p.tax.anchorTaxable === 100000 && p.tax.anchorTaxPaid === 5000));
+
+  // 调薪历史（登记到未来月份，避免影响后续对当前月薪的断言）
+  await run(`(() => {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    document.getElementById('raiseMonth').value =
+      next.getFullYear() + '-' + String(next.getMonth() + 1).padStart(2, '0');
+    document.getElementById('raiseBase').value = '22000';
+    document.getElementById('raiseBonus').value = '6000';
+    document.getElementById('raiseAddBtn').click();
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    count: document.querySelectorAll('#raiseList .raise-item').length,
+    text: document.getElementById('raiseList').textContent
+  })`);
+  ok('添加调薪记录',
+    state.count === 1 && state.text.includes('22,000.00') && state.text.includes('6,000.00'),
+    state.text);
+  ok('调薪记录已持久化',
+    calls.saves.some((p) => Array.isArray(p.salaryRaises) && p.salaryRaises.length === 1 &&
+      p.salaryRaises[0].baseSalary === 22000 && p.salaryRaises[0].bonusSalary === 6000));
+
+  await run(`document.querySelector('#raiseList .raise-remove').click()`);
+  await sleep(800);
+  state = await run(`document.querySelectorAll('#raiseList .raise-item').length`);
+  ok('删除调薪记录', state === 0);
 
   // 月末周六自动转调休
   const now = new Date();
@@ -581,7 +648,10 @@ async function main() {
     mode: document.getElementById('modeChip').textContent,
     previewFixed: document.getElementById('previewFixed').textContent,
     previewDaily: document.getElementById('previewDaily').textContent,
-    taxRate: document.getElementById('taxRate').value,
+    taxReduction: document.getElementById('taxReduction').value,
+    taxAnchorMonth: document.getElementById('taxAnchorMonth').value,
+    taxBannerHidden: document.getElementById('taxBanner').hidden,
+    raiseCount: document.querySelectorAll('#raiseList .raise-item').length,
     partyDues: document.getElementById('partyDues').value,
     conversion: document.getElementById('compConversionEnabled').value,
     conversionHidden: document.getElementById('compConversionHoursRow').hidden,
@@ -596,7 +666,10 @@ async function main() {
   ok('恢复默认后固定月薪正确', state.previewFixed === '¥' + money(25000), state.previewFixed);
   ok('恢复默认后工作日日薪 = 月薪 ÷ 当月工作日',
     state.previewDaily === '¥' + money(25000 / autoWorkdays), state.previewDaily);
-  ok('恢复默认后个税税率 10%', state.taxRate === '10', state.taxRate);
+  ok('恢复默认后专项附加扣除为 0 且未校准',
+    state.taxReduction === '0' && state.taxAnchorMonth === '' &&
+    state.taxBannerHidden === false && state.raiseCount === 0,
+    [state.taxReduction, state.taxAnchorMonth, state.taxBannerHidden, state.raiseCount].join(' / '));
   ok('恢复默认后党费为 0', state.partyDues === '0', state.partyDues);
   ok('恢复默认后本月兑换配额为不兑换',
     state.conversion === 'no' && state.conversionHidden === true);

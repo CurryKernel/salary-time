@@ -12,6 +12,8 @@ const { DEFAULT_SETTINGS } = require('./shared/defaults.js');
 
 const WIDGET_SIZE = { width: 400, height: 322 };
 const SETTINGS_VIEW_HEIGHT = 780;
+const MIN_WINDOW_WIDTH = 360;
+const MIN_WINDOW_HEIGHT = 300;
 const MAX_OVERTIME_DAYS = 120;
 const OVERTIME_REST_DEFAULTS = [
   { start: '12:00', end: '13:30' },
@@ -30,8 +32,10 @@ let settings = sanitizeSettings(DEFAULT_SETTINGS);
 let isQuitting = false;
 let persistTimer = null;
 let moveTimer = null;
+let resizeTimer = null;
 let appliedLoginItem = null;
 let hideNoticeShown = false;
+let currentView = 'widget';
 
 const debugLogPath = process.env.SALARY_DEBUG_LOG || '';
 function debugLog(message) {
@@ -53,8 +57,7 @@ function ensureWindowOnCursorDisplay() {
     const x = area.x + area.width - bounds.width - 16;
     const y = area.y + area.height - bounds.height - 16;
     mainWindow.setBounds({ x, y, width: bounds.width, height: bounds.height });
-    settings.windowBounds = { x, y };
-    persistSettingsDebounced();
+    rememberWindowBounds();
   }
 }
 
@@ -99,6 +102,7 @@ if (!hasSingleInstanceLock) {
 app.on('before-quit', () => {
   debugLog('before-quit');
   isQuitting = true;
+  rememberWindowBounds();
   persistSettings();
 });
 
@@ -184,6 +188,7 @@ function sanitizeSettings(input) {
   s.overtimeRests = sanitizeOvertimeRests(source.overtimeRests);
   s.compConversion = sanitizeCompConversion(source.compConversion);
   s.insurance = sanitizeInsurance(source.insurance);
+  s.salaryRaises = sanitizeSalaryRaises(source.salaryRaises);
   s.tax = sanitizeTax(source.tax);
   s.partyDues = clamp(source.partyDues, 0, 1e9, 0);
 
@@ -198,7 +203,20 @@ function sanitizeSettings(input) {
 
   const bounds = source.windowBounds;
   s.windowBounds = bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y)
-    ? { x: Math.round(bounds.x), y: Math.round(bounds.y) }
+    ? {
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: clamp(bounds.width, MIN_WINDOW_WIDTH, 4000, WIDGET_SIZE.width),
+        height: clamp(bounds.height, MIN_WINDOW_HEIGHT, 4000, WIDGET_SIZE.height)
+      }
+    : null;
+
+  const panel = source.panelBounds;
+  s.panelBounds = panel && Number.isFinite(panel.width) && Number.isFinite(panel.height)
+    ? {
+        width: clamp(panel.width, MIN_WINDOW_WIDTH, 4000, WIDGET_SIZE.width),
+        height: clamp(panel.height, MIN_WINDOW_HEIGHT, 4000, SETTINGS_VIEW_HEIGHT)
+      }
     : null;
 
   return s;
@@ -473,11 +491,47 @@ function sanitizeInsurance(input) {
   };
 }
 
+function sanitizeSalaryRaises(input) {
+  if (!Array.isArray(input)) return [];
+  const byMonth = new Map();
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(item.month || '').trim())) continue;
+    const month = String(item.month).trim();
+    const baseSalary = Number(item.baseSalary);
+    const bonusSalary = Number(item.bonusSalary);
+    if (!Number.isFinite(baseSalary) || !Number.isFinite(bonusSalary)) continue;
+    byMonth.set(month, {
+      month,
+      baseSalary: clamp(baseSalary, 0, 1e9, 0),
+      bonusSalary: clamp(bonusSalary, 0, 1e9, 0),
+      insuranceBase: item.insuranceBase == null || item.insuranceBase === ''
+        ? null
+        : clamp(item.insuranceBase, 0, 1e9, 0)
+    });
+  }
+  return Array.from(byMonth.values())
+    .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+}
+
+function sanitizeNullableAmount(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? clamp(n, 0, 1e12, 0) : null;
+}
+
 function sanitizeTax(input) {
   const source = input && typeof input === 'object' ? input : {};
+  const anchorMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.anchorMonth || '').trim())
+    ? String(source.anchorMonth).trim()
+    : '';
   return {
+    // 旧版固定税率：保留字段以兼容旧配置，不再参与计算
     rate: clamp(source.rate, 0, 100, 10),
-    monthlyReduction: clamp(source.monthlyReduction, 0, 1e9, 0)
+    monthlyReduction: clamp(source.monthlyReduction, 0, 1e9, 0),
+    anchorMonth,
+    anchorTaxable: sanitizeNullableAmount(source.anchorTaxable),
+    anchorTaxPaid: sanitizeNullableAmount(source.anchorTaxPaid)
   };
 }
 
@@ -495,18 +549,21 @@ function initialBounds() {
   const saved = settings.windowBounds;
 
   if (saved) {
-    const rect = { x: saved.x, y: saved.y, width: WIDGET_SIZE.width, height: WIDGET_SIZE.height };
-    const display = screen.getDisplayMatching(rect);
+    const display = screen.getDisplayMatching({
+      x: saved.x,
+      y: saved.y,
+      width: saved.width,
+      height: saved.height
+    });
     const wa = display.workArea;
-    const intersects = saved.x + WIDGET_SIZE.width > wa.x && saved.x < wa.x + wa.width &&
-      saved.y + WIDGET_SIZE.height > wa.y && saved.y < wa.y + wa.height;
-    if (intersects) {
-      return {
-        x: Math.max(wa.x, Math.min(saved.x, wa.x + wa.width - WIDGET_SIZE.width)),
-        y: Math.max(wa.y, Math.min(saved.y, wa.y + wa.height - WIDGET_SIZE.height)),
-        ...WIDGET_SIZE
-      };
-    }
+    const width = Math.min(Math.max(MIN_WINDOW_WIDTH, saved.width), wa.width);
+    const height = Math.min(Math.max(MIN_WINDOW_HEIGHT, saved.height), wa.height);
+    return {
+      x: Math.max(wa.x, Math.min(saved.x, wa.x + wa.width - width)),
+      y: Math.max(wa.y, Math.min(saved.y, wa.y + wa.height - height)),
+      width,
+      height
+    };
   }
 
   const area = screen.getPrimaryDisplay().workArea;
@@ -517,17 +574,38 @@ function initialBounds() {
   };
 }
 
+/** 记录当前视图的窗口位置与尺寸；设置页尺寸独立保存，位置与悬浮窗共用 */
+function rememberWindowBounds() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const b = mainWindow.getBounds();
+  const width = Math.round(b.width);
+  const height = Math.round(b.height);
+  if (currentView === 'widget') {
+    settings.windowBounds = { x: Math.round(b.x), y: Math.round(b.y), width, height };
+  } else {
+    const widget = Object.assign({}, WIDGET_SIZE, settings.windowBounds || {});
+    settings.panelBounds = { width, height };
+    settings.windowBounds = {
+      x: Math.round(b.x),
+      y: Math.round(b.y + b.height - widget.height),
+      width: widget.width,
+      height: widget.height
+    };
+  }
+  persistSettingsDebounced();
+}
+
 function createWindow() {
   const bounds = initialBounds();
 
   mainWindow = new BrowserWindow({
     ...bounds,
-    minWidth: 360,
-    minHeight: 300,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    resizable: false,
+    resizable: true,
     maximizable: false,
     fullscreenable: false,
     alwaysOnTop: settings.alwaysOnTop,
@@ -557,12 +635,13 @@ function createWindow() {
 
   mainWindow.on('move', () => {
     clearTimeout(moveTimer);
-    moveTimer = setTimeout(() => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      const b = mainWindow.getBounds();
-      settings.windowBounds = { x: b.x, y: b.y + b.height - WIDGET_SIZE.height };
-      persistSettingsDebounced();
-    }, 400);
+    moveTimer = setTimeout(rememberWindowBounds, 400);
+  });
+
+  // 用户拖拽窗口边缘调整大小后按视图分别记忆尺寸
+  mainWindow.on('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(rememberWindowBounds, 400);
   });
 
   // 点“关闭”时收进托盘，而不是退出应用
@@ -603,13 +682,30 @@ function applySystemSettings() {
 
 function setView(view) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const targetHeight = view === 'settings' ? SETTINGS_VIEW_HEIGHT : WIDGET_SIZE.height;
+  const next = view === 'settings' ? 'settings' : view === 'payslip' ? 'payslip' : 'widget';
+  if (next === currentView) return;
+
+  // 切换前先记住当前视图的尺寸
+  rememberWindowBounds();
+  currentView = next;
+
   const current = mainWindow.getBounds();
   const area = screen.getDisplayMatching(current).workArea;
-  const height = Math.min(targetHeight, area.height - 24);
+  const widget = Object.assign({}, WIDGET_SIZE, settings.windowBounds || {});
+  const target = next === 'widget'
+    ? { width: widget.width, height: widget.height }
+    : {
+        width: settings.panelBounds ? settings.panelBounds.width : widget.width,
+        height: settings.panelBounds ? settings.panelBounds.height : SETTINGS_VIEW_HEIGHT
+      };
+
+  const width = Math.min(Math.max(MIN_WINDOW_WIDTH, Math.round(target.width)), area.width - 8);
+  const height = Math.min(Math.max(MIN_WINDOW_HEIGHT, Math.round(target.height)), area.height - 16);
+  const x = Math.max(area.x + 4, Math.min(current.x, area.x + area.width - width - 4));
+  // 以窗口底边为锚点缩放，保持右下角悬浮的位置感
   let y = current.y + current.height - height;
   y = Math.max(area.y + 8, Math.min(y, area.y + area.height - height - 8));
-  mainWindow.setBounds({ x: current.x, y, width: current.width, height }, true);
+  mainWindow.setBounds({ x, y, width, height }, true);
 }
 
 /* ------------------------------------------------------------------ */
@@ -720,7 +816,8 @@ function registerIpc() {
 
   ipcMain.handle('settings:reset', () => {
     settings = sanitizeSettings(Object.assign({}, DEFAULT_SETTINGS, {
-      windowBounds: settings.windowBounds
+      windowBounds: settings.windowBounds,
+      panelBounds: settings.panelBounds
     }));
     applySystemSettings();
     persistSettingsDebounced();
@@ -833,6 +930,16 @@ function maybeCapture() {
             });
           })()`);
           console.log('layout:', layout);
+        }
+        if (process.env.SALARY_CAPTURE_SCROLL) {
+          const target = process.env.SALARY_CAPTURE_SCROLL;
+          await mainWindow.webContents.executeJavaScript(`(() => {
+            const scroller = document.querySelector('.settings-scroll');
+            if (!scroller) return;
+            scroller.scrollTop = ${JSON.stringify(target)} === 'bottom'
+              ? scroller.scrollHeight
+              : Number(${JSON.stringify(target)}) || 0;
+          })()`);
         }
         const image = await mainWindow.webContents.capturePage();
         fs.mkdirSync(path.dirname(capturePath), { recursive: true });

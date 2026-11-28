@@ -8,9 +8,12 @@
   'use strict';
 
   const DEFAULT_SETTINGS = Object.freeze({
-    // 薪资
+    // 薪资：baseSalary / bonusSalary 为当前月薪，也是未命中调薪记录月份的默认月薪
     baseSalary: 20000,
     bonusSalary: 5000,
+    // 调薪记录：{ month: 'YYYY-MM', baseSalary, bonusSalary, insuranceBase: number|null }
+    // 按生效月份排序，当月取“生效月份 <= 当月”的最近一条；insuranceBase 为空时沿用当前缴费基数
+    salaryRaises: [],
     // 工作时间
     workStart: '09:00',
     workEnd: '18:00',
@@ -31,8 +34,17 @@
       social: { enabled: true, mode: 'ratio', ratio: 10.5, amount: 0 },
       housingFund: { enabled: true, mode: 'ratio', ratio: 5, amount: 0 }
     },
-    // 个税：简化模型，手动税率 + 每月减免额度，减除费用固定 5000
-    tax: { rate: 10, monthlyReduction: 0 },
+    // 个税：居民工资薪金累计预扣法，减除费用固定 5000
+    // rate 为旧版固定税率字段，仅保留用于兼容旧配置，不再参与计算
+    // monthlyReduction 即专项附加扣除（每月）
+    // anchorMonth / anchorTaxable / anchorTaxPaid 为从个税 APP 抄录的校准锚点
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      anchorMonth: '',
+      anchorTaxable: null,
+      anchorTaxPaid: null
+    },
     // 党费：固定金额，在个税后扣除
     partyDues: 0,
     // 窗口 / 系统
@@ -46,7 +58,9 @@
     autoUpdateCheck: true,
     autoInstallUpdates: true,
     openAtLogin: false,
-    windowBounds: null
+    // 悬浮窗位置与尺寸；panelBounds 为设置 / 工资单页的尺寸
+    windowBounds: null,
+    panelBounds: null
   });
 
   return { DEFAULT_SETTINGS };

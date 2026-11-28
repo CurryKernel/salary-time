@@ -147,6 +147,7 @@ body {
 .main-view {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
   padding: 2px 14px 12px;
 }
@@ -220,7 +221,7 @@ body {
 }
 
 .amount-value {
-  font-size: 45px;
+  font-size: clamp(45px, 11vw, 64px);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   background: linear-gradient(120deg, #b8f5dd 0%, #34d399 48%, #22d3ee 100%);
@@ -374,7 +375,7 @@ body {
 }
 
 .card-value {
-  font-size: 16px;
+  font-size: clamp(16px, 4vw, 22px);
   font-weight: 700;
   letter-spacing: -0.2px;
   color: #e8ecf3;
@@ -410,7 +411,6 @@ body {
 }
 
 .footer {
-  margin-top: auto;
   padding-top: 2px;
   display: flex;
   align-items: center;
@@ -624,6 +624,150 @@ body {
   font-size: 9px;
   line-height: 1.55;
   color: var(--text-faint);
+}
+
+/* ------------------------------ 调薪历史 ------------------------------ */
+
+.raise-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.raise-form .btn.add {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 30px;
+  font-size: 10.5px;
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+
+.raise-form .btn.add:hover {
+  background: rgba(52, 211, 153, 0.18);
+}
+
+.raise-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 118px;
+  overflow-y: auto;
+}
+
+.raise-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.raise-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.raise-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(52, 211, 153, 0.14);
+  font-size: 10px;
+  color: #c7d2e0;
+  font-variant-numeric: tabular-nums;
+}
+
+.raise-month-label {
+  font-weight: 600;
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.raise-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.raise-remove {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.raise-remove:hover {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+
+.raise-empty {
+  padding: 6px 2px;
+  font-size: 9.5px;
+  color: var(--text-faint);
+}
+
+.widget.theme-light .raise-form .btn.add {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: #047857;
+}
+
+.widget.theme-light .raise-item {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(16, 185, 129, 0.16);
+  color: #334155;
+}
+
+.widget.theme-light .raise-month-label {
+  color: #047857;
+}
+
+.widget.theme-light .raise-list::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+/* ------------------------------ 个税校准 ------------------------------ */
+
+.tax-banner {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+}
+
+.widget.theme-light .tax-banner {
+  color: #92400e;
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(180, 83, 9, 0.24);
+}
+
+.grid2 .field-wide {
+  grid-column: 1 / -1;
+}
+
+.widget.theme-light .raise-remove:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #b91c1c;
 }
 
 /* ------------------------------ 周末加班 ------------------------------ */
