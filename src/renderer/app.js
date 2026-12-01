@@ -39,12 +39,25 @@
     payslipFixed: $('payslipFixed'),
     payslipDailyLabel: $('payslipDailyLabel'),
     payslipDaily: $('payslipDaily'),
+    payslipOvertimeRow: $('payslipOvertimeRow'),
     payslipOvertimeLabel: $('payslipOvertimeLabel'),
     payslipOvertime: $('payslipOvertime'),
+    payslipCurrentOvertimeRow: $('payslipCurrentOvertimeRow'),
+    payslipCurrentOvertimeLabel: $('payslipCurrentOvertimeLabel'),
+    payslipCurrentOvertime: $('payslipCurrentOvertime'),
     payslipComp: $('payslipComp'),
     payslipConversionRow: $('payslipConversionRow'),
     payslipConversionLabel: $('payslipConversionLabel'),
     payslipConversion: $('payslipConversion'),
+    payslipCurrentConversionRow: $('payslipCurrentConversionRow'),
+    payslipCurrentConversionLabel: $('payslipCurrentConversionLabel'),
+    payslipCurrentConversion: $('payslipCurrentConversion'),
+    payslipBonusRow: $('payslipBonusRow'),
+    payslipBonusLabel: $('payslipBonusLabel'),
+    payslipBonus: $('payslipBonus'),
+    payslipBonusTaxRow: $('payslipBonusTaxRow'),
+    payslipBonusTaxLabel: $('payslipBonusTaxLabel'),
+    payslipBonusTax: $('payslipBonusTax'),
     payslipGross: $('payslipGross'),
     payslipInsurance: $('payslipInsurance'),
     payslipCumulativeTaxable: $('payslipCumulativeTaxable'),
@@ -107,6 +120,7 @@
     insurancePreview: $('insurancePreview'),
     taxReduction: $('taxReduction'),
     taxAnchorMonth: $('taxAnchorMonth'),
+    taxAnchorIncome: $('taxAnchorIncome'),
     taxAnchorTaxable: $('taxAnchorTaxable'),
     taxAnchorTaxPaid: $('taxAnchorTaxPaid'),
     taxBanner: $('taxBanner'),
@@ -114,6 +128,13 @@
     taxCumulativePreview: $('taxCumulativePreview'),
     taxRatePreview: $('taxRatePreview'),
     taxPreview: $('taxPreview'),
+    bonusMonth: $('bonusMonth'),
+    bonusAmount: $('bonusAmount'),
+    bonusTaxMode: $('bonusTaxMode'),
+    bonusTaxPaid: $('bonusTaxPaid'),
+    bonusAddBtn: $('bonusAddBtn'),
+    bonusList: $('bonusList'),
+    bonusError: $('bonusError'),
     partyDues: $('partyDues'),
     alwaysOnTop: $('alwaysOnTop'),
     openAtLogin: $('openAtLogin'),
@@ -129,10 +150,22 @@
     previewSaturday: $('previewSaturday'),
     previewOvertimeLabel: $('previewOvertimeLabel'),
     previewOvertime: $('previewOvertime'),
+    previewDeferredOvertimeRow: $('previewDeferredOvertimeRow'),
+    previewDeferredOvertimeLabel: $('previewDeferredOvertimeLabel'),
+    previewDeferredOvertime: $('previewDeferredOvertime'),
     previewComp: $('previewComp'),
     previewConversionRow: $('previewConversionRow'),
     previewConversionLabel: $('previewConversionLabel'),
     previewConversion: $('previewConversion'),
+    previewDeferredConversionRow: $('previewDeferredConversionRow'),
+    previewDeferredConversionLabel: $('previewDeferredConversionLabel'),
+    previewDeferredConversion: $('previewDeferredConversion'),
+    previewBonusRow: $('previewBonusRow'),
+    previewBonusLabel: $('previewBonusLabel'),
+    previewBonus: $('previewBonus'),
+    previewBonusTaxRow: $('previewBonusTaxRow'),
+    previewBonusTaxLabel: $('previewBonusTaxLabel'),
+    previewBonusTax: $('previewBonusTax'),
     previewMonth: $('previewMonth'),
     previewInsurance: $('previewInsurance'),
     previewTax: $('previewTax'),
@@ -241,7 +274,7 @@
         badgeText = c.overtimeKind === 'weekend' ? '周末加班 · 转调休' : '月末周六 · 转调休';
         badgeClass += ' badge-comp';
       } else {
-        badgeText = c.overtimeKind === 'weekend' ? '周末加班 ×2' : '月末周六 ×2';
+        badgeText = c.overtimeKind === 'weekend' ? '周末加班 ×2 · 下月发放' : '月末周六 ×2';
         badgeClass += ' badge-overtime';
       }
     } else if (c.dayType === 'rest') {
@@ -255,6 +288,11 @@
 
     setText(ui.dateLabel, c.dateLabel);
     setText(ui.todayAmount, formatMoney(c.todayEarned));
+    if (ui.todayAmount) {
+      ui.todayAmount.title = (c.dayType === 'overtime' && !c.todayIsComp)
+        ? '今日加班费将在下月工资发放'
+        : '';
+    }
     setText(ui.statusText, statusText(c));
 
     const pulseClass = 'pulse is-' + c.phase;
@@ -268,6 +306,11 @@
     setText(ui.monthAmount, '¥' + formatMoney(c.monthly));
     setText(ui.monthSub, '预计 ¥' + formatMoney(c.monthProjected));
     ui.monthBar.style.width = (c.monthPercent * 100).toFixed(2) + '%';
+    if (ui.monthAmount) {
+      ui.monthAmount.title = '固定月薪已赚 ¥' + formatMoney(c.monthlyFixed) +
+        ' · 上月加班 ¥' + formatMoney(c.deferredOvertimeTotal) +
+        ' · 年终奖 ¥' + formatMoney(c.bonusAmount);
+    }
 
     setText(ui.netTag, c.monthLabel);
     setText(ui.netAmount, '¥' + formatMoney(c.netMonthly));
@@ -275,7 +318,8 @@
     ui.netBar.style.width = (c.monthPercent * 100).toFixed(2) + '%';
     if (ui.netAmount) {
       ui.netAmount.title = '五险一金 ¥' + formatMoney(c.insuranceTotal) +
-        ' · 个税 ¥' + formatMoney(c.taxAmount) +
+        ' · 工资个税 ¥' + formatMoney(c.salaryTax) +
+        ' · 年终奖个税 ¥' + formatMoney(c.bonusTax) +
         ' · 党费 ¥' + formatMoney(c.partyDues);
     }
 
@@ -284,7 +328,8 @@
     if (ui.modeChip) {
       ui.modeChip.title = '月末周六自动转调休' +
         (c.monthCompOvertimeDays > 0 ? '，另有 ' + c.monthCompOvertimeDays + ' 天加班转调休' : '') +
-        (c.conversionEnabled ? '，本月兑换 ' + trimNumber(c.conversionHours) + ' 小时' : '');
+        (c.conversionEnabled ? '，本月兑换 ' + trimNumber(c.conversionHours) + ' 小时（下月发放）' : '') +
+        (c.deferredOvertimeTotal > 0 ? '，本月发放上月加班/兑换 ¥' + formatMoney(c.deferredOvertimeTotal) : '');
     }
 
     updateDerivedUI(c);
@@ -309,7 +354,7 @@
         return (c.overtimeKind === 'weekend' ? '休息中 · 还有 ' : '午休中 · 还有 ') + countdown + ' 继续';
       case 'working':
         if (c.dayType === 'overtime') {
-          const overtimeLabel = c.overtimeKind === 'weekend' ? '周末加班中' : '月末周六加班中';
+          const overtimeLabel = c.overtimeKind === 'weekend' ? '周末加班中 · 下月发放' : '月末周六加班中';
           return overtimeLabel + ' · 距下班 ' + countdown;
         }
         return '上班中 · 距下班 ' + countdown;
@@ -328,7 +373,7 @@
     if (c.dayType === 'rest') {
       return '工作日日薪 ¥' + formatMoney(c.normalDailyAmount) + ' · 时薪 ¥' + formatMoney(normalHourly);
     }
-    const label = c.dayType === 'overtime' ? '今日双倍' : '日薪';
+    const label = c.dayType === 'overtime' ? '今日双倍（下月发放）' : '日薪';
     return label + ' ¥' + formatMoney(c.dayAmount) + ' · 时薪 ¥' + formatMoney(c.hourlyRate);
   }
 
@@ -355,7 +400,7 @@
     setText(ui.previewDailyLabel, '工作日日薪（' + c.monthlyWorkdays + ' 天）');
     setText(ui.previewDaily, '¥' + formatMoney(c.normalDailyAmount));
     setText(ui.previewSaturday, c.monthEndCompDays + ' 天');
-    let overtimeLabel = '周末加班';
+    let overtimeLabel = '本月加班（下月发放）';
     if (c.monthOvertimeDays > 0) {
       overtimeLabel += '（' + c.monthOvertimeDays + ' 天';
       if (c.monthCompOvertimeDays > 0) overtimeLabel += '，' + c.monthCompOvertimeDays + ' 天转调休';
@@ -363,23 +408,58 @@
     }
     setText(ui.previewOvertimeLabel, overtimeLabel);
     setText(ui.previewOvertime, '¥' + formatMoney(c.monthOvertime));
+
+    if (ui.previewDeferredOvertimeRow) {
+      ui.previewDeferredOvertimeRow.hidden = c.deferredOvertimePay <= 0;
+    }
+    if (c.deferredOvertimePay > 0) {
+      let deferredLabel = '上月加班（本月发放）';
+      if (c.deferredOvertimeDays > 0) deferredLabel += '（' + c.deferredOvertimeDays + ' 天）';
+      setText(ui.previewDeferredOvertimeLabel, deferredLabel);
+      setText(ui.previewDeferredOvertime, '¥' + formatMoney(c.deferredOvertimePay));
+    }
+
     setText(ui.previewComp, c.monthCompDays + ' 天');
-    const conversion = settings.compConversion || {};
+    const conversion = currentCompConversion();
     const conversionEnabled = !!conversion.enabled;
     if (ui.compConversionHoursRow) ui.compConversionHoursRow.hidden = !conversionEnabled;
     if (ui.previewConversionRow) ui.previewConversionRow.hidden = !conversionEnabled;
     if (conversionEnabled) {
       setText(ui.previewConversionLabel,
-        '调休兑换（' + trimNumber(conversion.hours) + ' 小时）');
+        '本月兑换（下月发放，' + trimNumber(conversion.hours) + ' 小时）');
       setText(ui.previewConversion, '¥' + formatMoney(c.conversionPay));
     }
+
+    if (ui.previewDeferredConversionRow) {
+      ui.previewDeferredConversionRow.hidden = c.deferredConversionPay <= 0;
+    }
+    if (c.deferredConversionPay > 0) {
+      setText(ui.previewDeferredConversionLabel,
+        '上月兑换（本月发放，' + trimNumber(c.deferredConversionHours) + ' 小时）');
+      setText(ui.previewDeferredConversion, '¥' + formatMoney(c.deferredConversionPay));
+    }
+
+    if (ui.previewBonusRow) ui.previewBonusRow.hidden = c.bonusAmount <= 0;
+    if (c.bonusAmount > 0) {
+      const mode = c.bonusCombinedAmount > 0 && c.bonusSeparateAmount > 0
+        ? '单独 + 并入'
+        : (c.bonusCombinedAmount > 0 ? '并入综合所得' : '单独计税');
+      setText(ui.previewBonusLabel, '本月年终奖（' + mode + '）');
+      setText(ui.previewBonus, '¥' + formatMoney(c.bonusAmount));
+    }
+    if (ui.previewBonusTaxRow) ui.previewBonusTaxRow.hidden = c.bonusTax <= 0;
+    if (c.bonusTax > 0) {
+      setText(ui.previewBonusTaxLabel, '年终奖个税（单独计税）');
+      setText(ui.previewBonusTax, '¥' + formatMoney(c.bonusTax));
+    }
+
     setText(ui.previewMonth, '¥' + formatMoney(c.monthProjected));
     setText(ui.previewInsurance, '¥' + formatMoney(c.insuranceTotal));
-    setText(ui.previewTax, '¥' + formatMoney(c.taxAmount));
+    setText(ui.previewTax, '¥' + formatMoney(c.salaryTax));
     setText(ui.previewParty, '¥' + formatMoney(c.partyDues));
     setText(ui.previewNet, '¥' + formatMoney(c.netMonthly));
     setText(ui.insurancePreview, '¥' + formatMoney(c.insuranceTotal));
-    setText(ui.taxPreview, '¥' + formatMoney(c.taxAmount));
+    setText(ui.taxPreview, '¥' + formatMoney(c.salaryTax));
     setText(ui.taxCumulativePreview, '¥' + formatMoney(c.taxCumulativeTaxable));
     setText(ui.taxRatePreview, trimNumber(c.taxRateApplied) + '%');
 
@@ -389,10 +469,10 @@
 
     const note = '固定月薪 = 基础 + 绩效 = ¥' + formatMoney(c.fixedMonthly) +
       '，按当月 ' + c.monthlyWorkdays + ' 个工作日摊算（日薪 ¥' + formatMoney(c.normalDailyAmount) + '）。' +
-      '月末周六自动转调休，不计工资；周末加班可选择转调休或发工资；' +
-      '本月兑换配额按加班时薪计入税前。' +
-      '个税按累计预扣法逐月滚算（本月适用 ' + trimNumber(c.taxRateApplied) + '% 档），' +
-      '本月到手 = 税前 − 五险一金 − 个税 − 党费。';
+      '月末周六自动转调休，不计工资；发工资的周末加班与兑换配额在次月发放并计税；' +
+      '年终奖按所选方式单独计税或并入发放当月综合所得。' +
+      '个税按累计预扣法逐月滚算（本月工资适用 ' + trimNumber(c.taxRateApplied) + '% 档），' +
+      '本月到手 = 税前 − 五险一金 − 工资个税 − 年终奖个税 − 党费。';
     setText(ui.previewNote, note);
   }
 
@@ -446,9 +526,13 @@
     const tax = settings.tax || {};
     setValue(ui.taxReduction, trimNumber(tax.monthlyReduction || 0));
     setValue(ui.taxAnchorMonth, tax.anchorMonth || '');
+    setValue(ui.taxAnchorIncome, tax.anchorIncome == null ? '' : trimNumber(tax.anchorIncome));
     setValue(ui.taxAnchorTaxable, tax.anchorTaxable == null ? '' : trimNumber(tax.anchorTaxable));
     setValue(ui.taxAnchorTaxPaid, tax.anchorTaxPaid == null ? '' : trimNumber(tax.anchorTaxPaid));
     if (ui.taxAnchorMonth) ui.taxAnchorMonth.max = currentMonthKey();
+    if (ui.bonusMonth && !ui.bonusMonth.value) {
+      ui.bonusMonth.value = currentMonthKey();
+    }
     setValue(ui.partyDues, trimNumber(settings.partyDues || 0));
 
     ui.themeSelect.value = settings.theme === 'light' ? 'light' : 'dark';
@@ -456,12 +540,13 @@
     setValue(ui.bgOpacity, String(Math.round(
       (Number.isFinite(backgroundOpacity) ? backgroundOpacity : 0.55) * 100)));
 
-    const conversion = settings.compConversion || {};
+    const conversion = currentCompConversion();
     ui.compConversionEnabled.value = conversion.enabled ? 'yes' : 'no';
     setValue(ui.compConversionHours, trimNumber(conversion.hours || 0));
 
     renderOvertimeList();
     renderRaiseList();
+    renderBonusList();
     if (ui.raiseMonth && !ui.raiseMonth.value) ui.raiseMonth.value = currentMonthKey();
   }
 
@@ -548,6 +633,7 @@
 
     bindOvertimeRests();
     bindDeductions();
+    bindBonus();
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -561,6 +647,28 @@
   function currentMonthKey() {
     const now = new Date();
     return now.getFullYear() + '-' + pad2(now.getMonth() + 1);
+  }
+
+  /** 当前月份的兑换配额；旧版单月字段仅在还没有按月记录时用于展示 */
+  function currentCompConversion() {
+    const key = currentMonthKey();
+    const map = settings.compConversions && typeof settings.compConversions === 'object'
+      ? settings.compConversions : {};
+    if (Object.prototype.hasOwnProperty.call(map, key)) {
+      return map[key] || { enabled: false, hours: 0 };
+    }
+    if (Object.keys(map).length === 0 && settings.compConversion) {
+      return settings.compConversion;
+    }
+    return { enabled: false, hours: 0 };
+  }
+
+  function commitCompConversion(changes) {
+    const key = currentMonthKey();
+    const current = currentCompConversion();
+    const next = Object.assign({}, current, changes);
+    const map = Object.assign({}, settings.compConversions || {}, { [key]: next });
+    commit({ compConversions: map }, { refresh: true });
   }
 
   function currentSalary() {
@@ -1061,10 +1169,7 @@
 
   function bindCompConversion() {
     ui.compConversionEnabled.addEventListener('change', () => {
-      const enabled = ui.compConversionEnabled.value === 'yes';
-      commit({
-        compConversion: Object.assign({}, settings.compConversion, { enabled })
-      }, { refresh: true });
+      commitCompConversion({ enabled: ui.compConversionEnabled.value === 'yes' });
     });
 
     ui.compConversionHours.addEventListener('input', () => {
@@ -1072,19 +1177,13 @@
       if (raw === '') return;
       const value = Number(raw);
       if (!Number.isFinite(value) || value < 0) return;
-      commit({
-        compConversion: Object.assign({}, settings.compConversion, {
-          hours: Math.min(1000, value)
-        })
-      });
+      commitCompConversion({ hours: Math.min(1000, value) });
     });
 
     ui.compConversionHours.addEventListener('blur', () => {
       const value = Math.min(1000, Math.max(0, Number(ui.compConversionHours.value) || 0));
       ui.compConversionHours.value = trimNumber(value);
-      commit({
-        compConversion: Object.assign({}, settings.compConversion, { hours: value })
-      }, { refresh: true });
+      commitCompConversion({ hours: value });
     });
   }
 
@@ -1169,6 +1268,7 @@
       patchTax({ anchorMonth: value });
     });
 
+    bindOptionalAmount(ui.taxAnchorIncome, 'anchorIncome');
     bindOptionalAmount(ui.taxAnchorTaxable, 'anchorTaxable');
     bindOptionalAmount(ui.taxAnchorTaxPaid, 'anchorTaxPaid');
   }
@@ -1195,6 +1295,131 @@
       input.value = trimNumber(value);
       patchTax({ [key]: value });
     });
+  }
+
+  /* --------------------------- 年终奖记录 --------------------------- */
+
+  function bindBonus() {
+    if (!ui.bonusAddBtn) return;
+    ui.bonusAddBtn.addEventListener('click', addBonusRecord);
+    ui.bonusList.addEventListener('click', onBonusListClick);
+    [ui.bonusMonth, ui.bonusAmount, ui.bonusTaxPaid].forEach((input) => {
+      input.addEventListener('input', clearBonusError);
+    });
+    ui.bonusTaxMode.addEventListener('change', () => {
+      updateBonusTaxPaidState();
+      clearBonusError();
+    });
+    updateBonusTaxPaidState();
+  }
+
+  function updateBonusTaxPaidState() {
+    if (!ui.bonusTaxPaid) return;
+    const separate = ui.bonusTaxMode.value !== 'combined';
+    ui.bonusTaxPaid.disabled = !separate;
+    if (!separate) ui.bonusTaxPaid.value = '';
+  }
+
+  function addBonusRecord() {
+    clearBonusError();
+    const month = ui.bonusMonth.value;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      showBonusError('请选择年终奖发放月份');
+      return;
+    }
+    const amount = Number(ui.bonusAmount.value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showBonusError('请填写大于 0 的年终奖金额');
+      return;
+    }
+    const taxMode = ui.bonusTaxMode.value === 'combined' ? 'combined' : 'separate';
+    let taxPaid = null;
+    if (taxMode === 'separate' && ui.bonusTaxPaid.value.trim() !== '') {
+      const value = Number(ui.bonusTaxPaid.value);
+      if (!Number.isFinite(value) || value < 0) {
+        showBonusError('已扣税额需为不小于 0 的数字');
+        return;
+      }
+      taxPaid = value;
+    }
+    const list = (settings.yearEndBonuses || []).slice();
+    list.push({
+      month,
+      amount: Math.min(1e12, amount),
+      taxMode,
+      taxPaid
+    });
+    commit({ yearEndBonuses: list }, { refresh: true });
+    ui.bonusAmount.value = '';
+    ui.bonusTaxPaid.value = '';
+    ui.bonusMonth.value = currentMonthKey();
+  }
+
+  function onBonusListClick(event) {
+    const button = event.target.closest('.bonus-remove');
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    const list = (settings.yearEndBonuses || []).filter((item, i) => i !== index);
+    commit({ yearEndBonuses: list }, { refresh: true });
+  }
+
+  function renderBonusList() {
+    if (!ui.bonusList) return;
+    ui.bonusList.textContent = '';
+    const list = Array.isArray(settings.yearEndBonuses) ? settings.yearEndBonuses : [];
+    if (list.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'raise-empty';
+      empty.textContent = '暂无年终奖记录';
+      ui.bonusList.appendChild(empty);
+      return;
+    }
+    list.forEach((item, index) => {
+      const row = document.createElement('li');
+      row.className = 'raise-item';
+
+      const month = document.createElement('span');
+      month.className = 'raise-month-label';
+      month.textContent = item.month;
+      row.appendChild(month);
+
+      const detail = document.createElement('span');
+      detail.className = 'raise-detail';
+      const modeLabel = item.taxMode === 'combined' ? '并入综合所得' : '单独计税';
+      let text = '¥' + formatMoney(item.amount) + ' · ' + modeLabel;
+      if (item.taxMode !== 'combined') {
+        const estimated = Calc.separateBonusTax(item.amount).tax;
+        const tax = item.taxPaid == null ? estimated : item.taxPaid;
+        text += ' · 税 ¥' + formatMoney(tax) +
+          (item.taxPaid == null ? '（估算）' : '（已扣）');
+      }
+      detail.textContent = text;
+      detail.title = text;
+      row.appendChild(detail);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'raise-remove bonus-remove';
+      remove.dataset.index = String(index);
+      remove.textContent = '×';
+      remove.title = '删除该年终奖记录';
+      remove.setAttribute('aria-label', '删除 ' + item.month + ' 的年终奖记录');
+      row.appendChild(remove);
+
+      ui.bonusList.appendChild(row);
+    });
+  }
+
+  function showBonusError(message) {
+    if (!ui.bonusError) return;
+    ui.bonusError.textContent = message;
+    ui.bonusError.hidden = false;
+  }
+
+  function clearBonusError() {
+    if (!ui.bonusError) return;
+    ui.bonusError.hidden = true;
+    ui.bonusError.textContent = '';
   }
 
   function bindInsuranceItem(key, enabledInput, modeInput, valueInput, unitLabel) {
@@ -1289,6 +1514,7 @@
     render();
     if (Object.prototype.hasOwnProperty.call(patch, 'overtimeDays')) renderOvertimeList();
     if (Object.prototype.hasOwnProperty.call(patch, 'salaryRaises')) renderRaiseList();
+    if (Object.prototype.hasOwnProperty.call(patch, 'yearEndBonuses')) renderBonusList();
     scheduleSave();
   }
 
@@ -1562,28 +1788,61 @@
     setText(ui.payslipHint,
       year + '年' + (month + 1) + '月 · ' +
       (isCurrent ? '当月预计工资单' : '工资单（按当前设置重算）') +
-      ' · 个税' + (c.taxSource === 'calibrated' ? '校准值' : '模拟值'));
+      ' · 个税' + (c.taxSource === 'calibrated' ? '校准值' : '模拟值') +
+      ' · 加班费与兑换在次月发放');
     setText(ui.payslipFixed, '¥' + formatMoney(c.fixedMonthly));
     setText(ui.payslipDailyLabel, '工作日日薪（' + c.monthlyWorkdays + ' 天）');
     setText(ui.payslipDaily, '¥' + formatMoney(c.normalDailyAmount));
-    let overtimeLabel = '周末加班（' + c.monthOvertimeDays + ' 天';
-    if (c.monthCompOvertimeDays > 0) overtimeLabel += '，' + c.monthCompOvertimeDays + ' 天转调休';
-    overtimeLabel += '）';
-    setText(ui.payslipOvertimeLabel, overtimeLabel);
-    setText(ui.payslipOvertime, '¥' + formatMoney(c.monthOvertime));
-    setText(ui.payslipComp, c.monthCompDays + ' 天');
-    if (c.conversionEnabled) {
-      ui.payslipConversionRow.hidden = false;
-      setText(ui.payslipConversionLabel, '调休兑换（' + trimNumber(c.conversionHours) + ' 小时）');
-      setText(ui.payslipConversion, '¥' + formatMoney(c.conversionPay));
-    } else {
-      ui.payslipConversionRow.hidden = true;
+
+    if (ui.payslipOvertimeRow) ui.payslipOvertimeRow.hidden = c.deferredOvertimePay <= 0;
+    let deferredOvertimeLabel = '上月加班（本月发放）';
+    if (c.deferredOvertimeDays > 0) deferredOvertimeLabel += '（' + c.deferredOvertimeDays + ' 天）';
+    setText(ui.payslipOvertimeLabel, deferredOvertimeLabel);
+    setText(ui.payslipOvertime, '¥' + formatMoney(c.deferredOvertimePay));
+
+    if (ui.payslipCurrentOvertimeRow) ui.payslipCurrentOvertimeRow.hidden = c.monthOvertime <= 0;
+    let currentOvertimeLabel = '本月加班（下月发放）';
+    if (c.monthOvertimeDays > 0) {
+      currentOvertimeLabel += '（' + c.monthOvertimeDays + ' 天';
+      if (c.monthCompOvertimeDays > 0) currentOvertimeLabel += '，' + c.monthCompOvertimeDays + ' 天转调休';
+      currentOvertimeLabel += '）';
     }
+    setText(ui.payslipCurrentOvertimeLabel, currentOvertimeLabel);
+    setText(ui.payslipCurrentOvertime, '¥' + formatMoney(c.monthOvertime));
+
+    setText(ui.payslipComp, c.monthCompDays + ' 天');
+
+    if (ui.payslipConversionRow) ui.payslipConversionRow.hidden = c.deferredConversionPay <= 0;
+    setText(ui.payslipConversionLabel,
+      '上月兑换（本月发放，' + trimNumber(c.deferredConversionHours) + ' 小时）');
+    setText(ui.payslipConversion, '¥' + formatMoney(c.deferredConversionPay));
+
+    if (ui.payslipCurrentConversionRow) {
+      ui.payslipCurrentConversionRow.hidden = !(c.conversionEnabled && c.conversionPay > 0);
+    }
+    setText(ui.payslipCurrentConversionLabel,
+      '本月兑换（下月发放，' + trimNumber(c.conversionHours) + ' 小时）');
+    setText(ui.payslipCurrentConversion, '¥' + formatMoney(c.conversionPay));
+
+    if (ui.payslipBonusRow) ui.payslipBonusRow.hidden = c.bonusAmount <= 0;
+    if (c.bonusAmount > 0) {
+      const mode = c.bonusCombinedAmount > 0 && c.bonusSeparateAmount > 0
+        ? '单独 + 并入'
+        : (c.bonusCombinedAmount > 0 ? '并入综合所得' : '单独计税');
+      setText(ui.payslipBonusLabel, '年终奖（' + mode + '）');
+      setText(ui.payslipBonus, '¥' + formatMoney(c.bonusAmount));
+    }
+
     setText(ui.payslipGross, '¥' + formatMoney(c.monthProjected));
     setText(ui.payslipInsurance, '¥' + formatMoney(c.insuranceTotal));
     setText(ui.payslipCumulativeTaxable, '¥' + formatMoney(c.taxCumulativeTaxable));
     setText(ui.payslipTaxRate, trimNumber(c.taxRateApplied) + '%');
-    setText(ui.payslipTax, '¥' + formatMoney(c.taxAmount));
+    setText(ui.payslipTax, '¥' + formatMoney(c.salaryTax));
+
+    if (ui.payslipBonusTaxRow) ui.payslipBonusTaxRow.hidden = c.bonusTax <= 0;
+    setText(ui.payslipBonusTaxLabel, '年终奖个税（单独计税）');
+    setText(ui.payslipBonusTax, '¥' + formatMoney(c.bonusTax));
+
     setText(ui.payslipParty, '¥' + formatMoney(c.partyDues));
     setText(ui.payslipNet, '¥' + formatMoney(c.netMonthly));
   }

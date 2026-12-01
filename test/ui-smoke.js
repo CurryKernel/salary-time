@@ -140,8 +140,11 @@ async function main() {
     housing: document.getElementById('housingFundValue').value,
     taxReduction: document.getElementById('taxReduction').value,
     taxAnchorMonth: document.getElementById('taxAnchorMonth').value,
+    taxAnchorIncome: document.getElementById('taxAnchorIncome').value,
     taxAnchorTaxable: document.getElementById('taxAnchorTaxable').value,
     taxAnchorTaxPaid: document.getElementById('taxAnchorTaxPaid').value,
+    bonusCount: document.querySelectorAll('#bonusList .raise-item').length,
+    bonusEmpty: document.getElementById('bonusList').textContent,
     taxBannerHidden: document.getElementById('taxBanner').hidden,
     taxStatus: document.getElementById('taxCalibrationStatus').textContent,
     insurancePreview: document.getElementById('insurancePreview').textContent,
@@ -162,10 +165,12 @@ async function main() {
   ok('党费默认 0', state.partyDues === '0', state.partyDues);
   ok('专项附加扣除默认 0 且未校准',
     state.taxReduction === '0' && state.taxAnchorMonth === '' &&
+    state.taxAnchorIncome === '' &&
     state.taxAnchorTaxable === '' && state.taxAnchorTaxPaid === '' &&
     state.taxBannerHidden === false && state.taxStatus === '未校准',
-    [state.taxReduction, state.taxAnchorMonth, state.taxAnchorTaxable,
+    [state.taxReduction, state.taxAnchorMonth, state.taxAnchorIncome, state.taxAnchorTaxable,
       state.taxAnchorTaxPaid, state.taxBannerHidden, state.taxStatus].join(' / '));
+  ok('年终奖记录默认为空', state.bonusCount === 0 && state.bonusEmpty.includes('暂无年终奖'));
   ok('显示当前版本且默认自动检查更新',
     state.version === 'v1.0.0' && state.autoUpdate === true,
     state.version + ' / ' + state.autoUpdate);
@@ -203,6 +208,66 @@ async function main() {
     state.cumulative + ' / ' + state.rate);
   ok('个税校准已持久化',
     calls.saves.some((p) => p.tax && p.tax.anchorTaxable === 100000 && p.tax.anchorTaxPaid === 5000));
+
+  // 只填累计收入时自动推算应纳税所得额
+  await run(`(() => {
+    const taxable = document.getElementById('taxAnchorTaxable');
+    taxable.value = '';
+    taxable.dispatchEvent(new Event('input', { bubbles: true }));
+    const income = document.getElementById('taxAnchorIncome');
+    income.value = '120000';
+    income.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    status: document.getElementById('taxCalibrationStatus').textContent,
+    cumulative: document.getElementById('taxCumulativePreview').textContent,
+    rate: document.getElementById('taxRatePreview').textContent
+  })`);
+  ok('只填累计收入也能完成个税校准',
+    state.status === '已校准' && state.cumulative !== '¥0.00' && /^\d+(\.\d+)?%$/.test(state.rate),
+    state.status + ' / ' + state.cumulative + ' / ' + state.rate);
+  ok('累计收入已持久化',
+    calls.saves.some((p) => p.tax && p.tax.anchorIncome === 120000));
+
+  // 年终奖记录：单独计税
+  await run(`(() => {
+    const now = new Date();
+    document.getElementById('bonusMonth').value =
+      now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    document.getElementById('bonusAmount').value = '36000';
+    document.getElementById('bonusTaxMode').value = 'separate';
+    document.getElementById('bonusAddBtn').click();
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    count: document.querySelectorAll('#bonusList .raise-item').length,
+    listText: document.getElementById('bonusList').textContent,
+    previewHidden: document.getElementById('previewBonusRow').hidden,
+    preview: document.getElementById('previewBonus').textContent,
+    taxHidden: document.getElementById('previewBonusTaxRow').hidden,
+    tax: document.getElementById('previewBonusTax').textContent
+  })`);
+  ok('添加年终奖记录',
+    state.count === 1 && state.listText.includes('36,000.00') &&
+    state.listText.includes('1,080.00'), state.listText);
+  ok('年终奖显示在预览中',
+    state.previewHidden === false && state.preview === '¥36,000.00' &&
+    state.taxHidden === false && state.tax === '¥1,080.00',
+    [state.preview, state.tax].join(' / '));
+  ok('年终奖记录已持久化',
+    calls.saves.some((p) => Array.isArray(p.yearEndBonuses) &&
+      p.yearEndBonuses.length === 1 && p.yearEndBonuses[0].amount === 36000 &&
+      p.yearEndBonuses[0].taxMode === 'separate'));
+
+  await run(`document.querySelector('#bonusList .bonus-remove').click()`);
+  await sleep(700);
+  state = await run(`({
+    count: document.querySelectorAll('#bonusList .raise-item').length,
+    previewHidden: document.getElementById('previewBonusRow').hidden
+  })`);
+  ok('删除年终奖记录', state.count === 0 && state.previewHidden === true,
+    state.count + ' / ' + state.previewHidden);
 
   // 调薪历史（登记到未来月份，避免影响后续对当前月薪的断言）
   await run(`(() => {
@@ -409,9 +474,15 @@ async function main() {
     state.previewRowHidden === false && state.label.includes('2.5 小时'), state.label);
   ok('兑换金额按加班时薪计算',
     state.amount === '¥' + money(conversionPay), state.amount);
+  const conversionMonth = (() => {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  })();
   ok('兑换配置已持久化',
-    calls.saves.some((p) => p.compConversion &&
-      p.compConversion.enabled === true && p.compConversion.hours === 2.5));
+    calls.saves.some((p) => p.compConversions &&
+      p.compConversions[conversionMonth] &&
+      p.compConversions[conversionMonth].enabled === true &&
+      p.compConversions[conversionMonth].hours === 2.5));
 
   // 关闭兑换，避免影响后续断言
   await run(`(() => {
@@ -687,7 +758,7 @@ async function main() {
 const timeout = setTimeout(() => {
   console.error('UI 冒烟测试超时');
   app.exit(1);
-}, 20000);
+}, 45000);
 timeout.unref();
 
 app.whenReady().then(() => {

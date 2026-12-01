@@ -187,9 +187,18 @@ function sanitizeSettings(input) {
   s.overtimeDays = sanitizeOvertimeDays(source.overtimeDays, s.workStart, s.workEnd);
   s.overtimeRests = sanitizeOvertimeRests(source.overtimeRests);
   s.compConversion = sanitizeCompConversion(source.compConversion);
+  s.compConversions = sanitizeCompConversions(source.compConversions);
+  // 旧版单月兑换配额迁移到“当前月”一条记录
+  if (Object.keys(s.compConversions).length === 0 && s.compConversion.enabled) {
+    const now = new Date();
+    s.compConversions[now.getFullYear() + '-' + pad2(now.getMonth() + 1)] =
+      Object.assign({}, s.compConversion);
+    s.compConversion = { enabled: false, hours: 0 };
+  }
   s.insurance = sanitizeInsurance(source.insurance);
   s.salaryRaises = sanitizeSalaryRaises(source.salaryRaises);
   s.tax = sanitizeTax(source.tax);
+  s.yearEndBonuses = sanitizeYearEndBonuses(source.yearEndBonuses);
   s.partyDues = clamp(source.partyDues, 0, 1e9, 0);
 
   s.alwaysOnTop = source.alwaysOnTop !== false;
@@ -447,6 +456,16 @@ function sanitizeCompConversion(input) {
   };
 }
 
+function sanitizeCompConversions(input) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const out = {};
+  for (const key of Object.keys(source)) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) continue;
+    out[key] = sanitizeCompConversion(source[key]);
+  }
+  return out;
+}
+
 function sanitizeOvertimeRest(entry, fallback) {
   const source = entry && typeof entry === 'object' ? entry : {};
   let start = validTime(source.start, fallback.start);
@@ -514,6 +533,27 @@ function sanitizeSalaryRaises(input) {
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
 }
 
+function sanitizeYearEndBonuses(input) {
+  if (!Array.isArray(input)) return [];
+  const list = [];
+  input.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return;
+    const month = String(item.month || '').trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+    const amount = Number(item.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const taxMode = item.taxMode === 'combined' ? 'combined' : 'separate';
+    list.push({
+      month,
+      amount: clamp(amount, 0, 1e12, 0),
+      taxMode,
+      taxPaid: taxMode === 'separate' ? sanitizeNullableAmount(item.taxPaid) : null,
+      id: typeof item.id === 'string' && item.id ? item.id : 'bonus-' + index
+    });
+  });
+  return list.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+}
+
 function sanitizeNullableAmount(value) {
   if (value == null || value === '') return null;
   const n = Number(value);
@@ -530,6 +570,7 @@ function sanitizeTax(input) {
     rate: clamp(source.rate, 0, 100, 10),
     monthlyReduction: clamp(source.monthlyReduction, 0, 1e9, 0),
     anchorMonth,
+    anchorIncome: sanitizeNullableAmount(source.anchorIncome),
     anchorTaxable: sanitizeNullableAmount(source.anchorTaxable),
     anchorTaxPaid: sanitizeNullableAmount(source.anchorTaxPaid)
   };

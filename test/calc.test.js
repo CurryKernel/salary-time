@@ -94,7 +94,7 @@ test('本月 / 本周累计（11 月 11 日 19:00）', () => {
   const day = normalDaily(20000, 5000, 21);
   const result = calc.compute(now, s);
 
-  near(result.monthly, 8 * day);
+  near(result.monthly, Math.round((8 * day + Number.EPSILON) * 100) / 100);
   near(result.weekly, 3 * day);
   assert.equal(result.weekRangeLabel, '11/9 - 11/15');
   assert.equal(result.dayType, 'workday');
@@ -227,18 +227,24 @@ test('手动加班选择转调休：不计工资，计入调休天数', () => {
   near(result.monthProjected, 25000);
 });
 
-test('手动加班未转调休时仍按实际工时发钱', () => {
+test('手动加班未转调休时仍按实际工时发钱，但在次月工资发放', () => {
   const s = settings({
     overtimeDays: [{ date: '2026-11-21', workStart: '10:00', workEnd: '15:00', compTime: false }]
   });
-  const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
-  const expectedOvertime = overtimeHourly(20000, 21.75) * 3.5;
-  near(result.monthOvertime, expectedOvertime);
-  near(result.monthProjected, 25000 + expectedOvertime);
-  assert.equal(result.monthOvertimeDays, 1);
-  assert.equal(result.monthPaidOvertimeDays, 1);
-  assert.equal(result.monthCompOvertimeDays, 0);
-  assert.equal(result.monthCompDays, 1);
+  const november = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
+  const expectedOvertime = Math.round((overtimeHourly(20000, 21.75) * 3.5 + Number.EPSILON) * 100) / 100;
+  near(november.monthOvertime, expectedOvertime);
+  near(november.monthProjected, 25000);
+  near(november.deferredOvertimePay, 0);
+  assert.equal(november.monthOvertimeDays, 1);
+  assert.equal(november.monthPaidOvertimeDays, 1);
+  assert.equal(november.monthCompOvertimeDays, 0);
+  assert.equal(november.monthCompDays, 1);
+
+  const december = calc.compute(new Date(2026, 11, 31, 23, 0, 0), s);
+  near(december.deferredOvertimePay, expectedOvertime);
+  near(december.monthProjected, 25000 + expectedOvertime);
+  near(december.monthOvertime, 0);
 });
 
 test('加班记录 compTime 会被保留；旧记录默认发工资', () => {
@@ -364,12 +370,16 @@ test('党费：在个税后扣除，不影响计税基数', () => {
   near(result.netMonthly, 18520 - 150);
 });
 
-test('本月到手：发钱的加班费计入税前与个税', () => {
+test('本月到手：发钱的加班费在次月计入税前与个税', () => {
   const s = settings({
     overtimeDays: [{ date: '2026-11-21', workStart: '10:00', workEnd: '15:00', compTime: false }]
   });
-  const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
-  near(result.monthProjected, 25000 + overtimeHourly(20000, 21.75) * 3.5);
+  const november = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
+  near(november.monthProjected, 25000);
+  near(november.taxAmount, 3380);
+
+  const result = calc.compute(new Date(2026, 11, 11, 10, 0, 0), s);
+  near(result.monthProjected, round2(25000 + overtimeHourly(20000, 21.75) * 3.5));
   near(result.taxBase, 17704.60);
   near(result.taxAmount, 3540.92);
   near(result.netMonthly, 19163.68);
@@ -387,26 +397,34 @@ test('本月到手：转调休的加班费不计税前', () => {
   near(result.netMonthly, 18420);
 });
 
-test('本月兑换配额：按加班时薪把小时数兑换为工资', () => {
-  const s = settings({ compConversion: { enabled: true, hours: 2.5 } });
+test('本月兑换配额：按加班时薪把小时数兑换为工资，在次月发放', () => {
+  const s = settings({
+    compConversions: { '2026-11': { enabled: true, hours: 2.5 } }
+  });
   const hourly = overtimeHourly(20000, 21.75);
   const conversionPay = round2(2.5 * hourly);
-  const result = calc.compute(new Date(2026, 10, 11, 19, 0, 0), s);
-  assert.equal(calc.normalizeSettings(s).compConversion.hours, 2.5);
-  near(result.conversionHours, 2.5);
-  near(result.conversionHourly, hourly);
-  near(result.conversionPay, conversionPay);
-  near(result.conversionPay, 574.71);
+  const november = calc.compute(new Date(2026, 10, 11, 19, 0, 0), s);
+  assert.equal(calc.normalizeSettings(s).compConversions['2026-11'].hours, 2.5);
+  near(november.conversionHours, 2.5);
+  near(november.conversionHourly, hourly);
+  near(november.conversionPay, conversionPay);
+  near(november.conversionPay, 574.71);
+  near(november.monthProjected, 25000);
+  near(november.deferredConversionPay, 0);
+
+  const result = calc.compute(new Date(2026, 11, 11, 19, 0, 0), s);
+  near(result.conversionPay, 0);
+  near(result.deferredConversionPay, conversionPay);
   near(result.monthProjected, 25000 + conversionPay);
   near(result.monthly,
-    8 * normalDaily(20000, 5000, 21) + conversionPay);
+    round2(9 * normalDaily(20000, 5000, 23)) + conversionPay);
   near(result.taxBase, 25000 + conversionPay - 3100 - 5000);
   near(result.taxAmount, 3494.94);
   near(result.netMonthly, 18979.77);
 });
 
 test('本月兑换配额：关闭时不兑换，即使填了小时数', () => {
-  const s = settings({ compConversion: { enabled: false, hours: 8 } });
+  const s = settings({ compConversions: {} });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
   near(result.conversionHours, 0);
   near(result.conversionPay, 0);
@@ -414,14 +432,14 @@ test('本月兑换配额：关闭时不兑换，即使填了小时数', () => {
   near(result.netMonthly, 18520);
 });
 
-test('本月兑换配额与党费同时生效', () => {
+test('本月兑换配额与党费同时生效（次月发放）', () => {
   const s = settings({
-    compConversion: { enabled: true, hours: 2.5 },
+    compConversions: { '2026-11': { enabled: true, hours: 2.5 } },
     partyDues: 100
   });
-  const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
+  const result = calc.compute(new Date(2026, 11, 11, 10, 0, 0), s);
   const conversionPay = 574.71;
-  near(result.conversionPay, conversionPay);
+  near(result.deferredConversionPay, conversionPay);
   near(result.partyDues, 100);
   near(result.taxAmount, 3494.94);
   near(result.netMonthly, 18879.77);
@@ -636,6 +654,101 @@ test('未校准降级：从当年 1 月滚算，与“入职即当前配置”�
   near(november.taxAmount, 3380);
   assert.equal(november.taxSource, 'simulated');
   assert.equal(calc.isTaxCalibrated(s, new Date(2026, 10, 20)), false);
+});
+
+test('个税校准：只填累计收入时按本地五险一金与专项扣除推算应纳税所得额', () => {
+  const s = settings({
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      anchorMonth: '2026-09',
+      anchorIncome: 200000,
+      anchorTaxable: null,
+      anchorTaxPaid: 10000
+    }
+  });
+  const october = calc.compute(new Date(2026, 9, 28, 12), s);
+  assert.equal(october.taxSource, 'calibrated');
+  assert.equal(october.taxCalibrated, true);
+  near(october.taxCumulativeTaxable, 144000);
+  near(october.taxCumulativeTax, 11880);
+  near(october.taxAmount, 1880);
+  assert.equal(calc.isTaxCalibrated(s, new Date(2026, 9, 20)), true);
+});
+
+test('年终奖单独计税：36000 元按 3% 计 1080 元，不并入综合所得', () => {
+  const s = settings({
+    yearEndBonuses: [{ month: '2026-12', amount: 36000, taxMode: 'separate' }]
+  });
+  const december = calc.compute(new Date(2026, 11, 31, 23), s);
+  near(december.bonusAmount, 36000);
+  near(december.bonusSeparateAmount, 36000);
+  near(december.bonusCombinedAmount, 0);
+  near(december.bonusTax, 1080);
+  near(december.bonusTaxRate, 3);
+  near(december.salaryTax, 3380);
+  near(december.taxAmount, 4460);
+  near(december.monthProjected, 61000);
+  near(december.netMonthly, 53440);
+  // 单独计税年终奖不进入累计综合所得
+  near(december.taxCumulativeTaxable, 202800);
+});
+
+test('年终奖并入综合所得：计入发放当月累计所得并爬档', () => {
+  const s = settings({
+    yearEndBonuses: [{ month: '2026-12', amount: 36000, taxMode: 'combined' }]
+  });
+  const december = calc.compute(new Date(2026, 11, 31, 23), s);
+  near(december.bonusAmount, 36000);
+  near(december.bonusSeparateAmount, 0);
+  near(december.bonusCombinedAmount, 36000);
+  near(december.bonusTax, 0);
+  near(december.salaryTax, 10580);
+  near(december.taxAmount, 10580);
+  near(december.taxCumulativeTaxable, 238800);
+  near(december.netMonthly, 47320);
+});
+
+test('年终奖已扣税额优先于估算值', () => {
+  const s = settings({
+    yearEndBonuses: [{
+      month: '2026-12',
+      amount: 36000,
+      taxMode: 'separate',
+      taxPaid: 2000
+    }]
+  });
+  const december = calc.compute(new Date(2026, 11, 31, 23), s);
+  near(december.bonusTax, 2000);
+  near(december.taxAmount, 5380);
+  near(december.netMonthly, 52520);
+});
+
+test('年终奖单独计税税率表：跨档与速算扣除数', () => {
+  near(calc.separateBonusTax(36000).tax, 1080);
+  assert.equal(calc.separateBonusTax(36000).rate, 3);
+  near(calc.separateBonusTax(36001).tax, 3390.1);
+  assert.equal(calc.separateBonusTax(36001).rate, 10);
+  near(calc.separateBonusTax(144000).tax, 14190);
+  assert.equal(calc.separateBonusTax(144000).rate, 10);
+  near(calc.separateBonusTax(144001).tax, 27390.2);
+  assert.equal(calc.separateBonusTax(144001).rate, 20);
+});
+
+test('年终奖记录：非法记录被忽略，按月份排序，并入综合所得不保留已扣税额', () => {
+  const normalized = calc.normalizeYearEndBonuses([
+    { month: '2026-12', amount: 36000, taxMode: 'combined', taxPaid: 1000 },
+    { month: '2026-01', amount: 10000, taxMode: 'separate', taxPaid: 300 },
+    { month: '2026-13', amount: 1 },
+    { month: '2026-02', amount: 0 },
+    { month: 'bad', amount: 100 }
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].month, '2026-01');
+  near(normalized[0].taxPaid, 300);
+  assert.equal(normalized[1].month, '2026-12');
+  assert.equal(normalized[1].taxMode, 'combined');
+  assert.equal(normalized[1].taxPaid, null);
 });
 
 test('旧字段迁移：存在 tax.rate 不崩溃、不参与计算', () => {

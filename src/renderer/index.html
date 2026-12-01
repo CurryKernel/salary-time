@@ -116,7 +116,7 @@
     <main class="view settings-view" id="settingsView" hidden>
       <div class="settings-scroll">
         <p class="tax-banner" id="taxBanner" hidden>
-          个税已改为累计预扣法自动计算，请填写校准信息。未校准：历史月份按当前配置模拟，可能与实际有出入。
+          未校准个税：历史月份按当前配置模拟，可能与实际有出入。可填写个税 APP 的收入详情与已扣税额进行校准。
         </p>
         <section class="group">
           <h3>薪资设置</h3>
@@ -244,7 +244,7 @@
           <p class="hint">即个税 APP 中的专项附加扣除（子女教育 / 房贷利息 / 赡养老人等）每月合计额度，请按 <b>个人所得税 APP → 专项附加扣除填报</b> 的每月总额填写。</p>
 
           <div class="field-row">
-            <span class="field-label">个税校准 <em>从个税 APP 抄录一次即可</em></span>
+            <span class="field-label">个税收入详情校准 <em>从个税 APP 抄录一次即可</em></span>
             <b class="readonly-value" id="taxCalibrationStatus">未校准</b>
           </div>
           <div class="grid2">
@@ -253,21 +253,28 @@
               <span class="input-box"><input id="taxAnchorMonth" type="month" autocomplete="off"></span>
             </label>
             <label class="field">
-              <span class="field-label">累计应纳税所得额（截至校准月）</span>
+              <span class="field-label">累计收入（选填）</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="taxAnchorIncome" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">累计应纳税所得额</span>
               <span class="input-box">
                 <span class="prefix">¥</span>
                 <input id="taxAnchorTaxable" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
               </span>
             </label>
-            <label class="field field-wide">
-              <span class="field-label">累计已预扣税额（截至校准月）</span>
+            <label class="field">
+              <span class="field-label">截至校准月累计已预扣税额</span>
               <span class="input-box">
                 <span class="prefix">¥</span>
                 <input id="taxAnchorTaxPaid" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
               </span>
             </label>
           </div>
-          <p class="hint">请打开 <b>个人所得税 APP → 办税 → 收入纳税明细查询（或“收入”页）</b>，选择最新一期月份，抄录其中的「累计应纳税所得额」和「累计已缴税额」。APP 数据通常比发薪晚一至两个月，用能看到的最晚一期即可；之后的月份由程序按本地配置逐月滚算。</p>
+          <p class="hint">请打开 <b>个人所得税 APP → 办税 → 收入纳税明细查询（或“收入”页）</b>，选择最新一期月份，抄录其中的「累计收入」「累计应纳税所得额」和「累计已预扣税额」。只填累计收入时，程序会按本地五险一金与专项附加扣除推算应纳税所得额；直接填累计应纳税所得额更准确。之后的月份由程序按本地配置逐月滚算。</p>
 
           <div class="field-row">
             <span class="field-label">每月减除费用</span>
@@ -278,14 +285,49 @@
             <b class="readonly-value" id="taxCumulativePreview">¥0.00</b>
           </div>
           <div class="field-row">
-            <span class="field-label">本月适用预扣率</span>
+            <span class="field-label">本月适用预扣率 <em>估算当前税率</em></span>
             <b class="readonly-value" id="taxRatePreview">3%</b>
           </div>
           <div class="field-row">
-            <span class="field-label">本月个税</span>
+            <span class="field-label">本月工资个税</span>
             <b class="readonly-value" id="taxPreview">¥0.00</b>
           </div>
           <p class="hint">居民工资薪金按累计预扣法计算：累计应扣税 = 累计应纳税所得额 × 预扣率 − 速算扣除数，本月个税 = 本月累计应扣税 − 上月累计应扣税。每年 1 月自动从零开始，年内调薪按调薪历史分段计算。</p>
+
+          <div class="field-row">
+            <span class="field-label">年终奖记录 <em>单独计税 / 并入综合所得</em></span>
+          </div>
+          <div class="raise-form">
+            <label class="field">
+              <span class="field-label">发放月份</span>
+              <span class="input-box"><input id="bonusMonth" type="month" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">年终奖金额</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="bonusAmount" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">计税方式</span>
+              <select class="mode-select" id="bonusTaxMode">
+                <option value="separate">单独计税</option>
+                <option value="combined">并入综合所得</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">已扣税额 <em>选填</em></span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="bonusTaxPaid" type="number" min="0" step="0.01" inputmode="decimal" placeholder="留空自动估算" autocomplete="off">
+              </span>
+            </label>
+            <button type="button" class="btn add" id="bonusAddBtn">添加年终奖记录</button>
+          </div>
+          <ul class="raise-list" id="bonusList"></ul>
+          <p class="hint overtime-error" id="bonusError" hidden></p>
+          <p class="hint">单独计税：年终奖 ÷ 12 查按月换算税率表，税额 = 年终奖 × 税率 − 速算扣除数，不并入当月综合所得；并入综合所得：计入发放当月工资，按累计预扣法计税。一个纳税年度只能使用一次单独计税。已扣税额留空时自动估算，填写后按实际扣税计算。</p>
         </section>
 
         <section class="group">
@@ -432,12 +474,16 @@
           <div class="preview-row"><span>固定月薪（基础 + 绩效）</span><b id="previewFixed">¥0.00</b></div>
           <div class="preview-row"><span id="previewDailyLabel">工作日日薪</span><b id="previewDaily">¥0.00</b></div>
           <div class="preview-row"><span>月末周六 · 自动转调休</span><b id="previewSaturday">1 天</b></div>
-          <div class="preview-row"><span id="previewOvertimeLabel">周末加班</span><b id="previewOvertime">¥0.00</b></div>
+          <div class="preview-row"><span id="previewOvertimeLabel">本月加班（下月发放）</span><b id="previewOvertime">¥0.00</b></div>
+          <div class="preview-row" id="previewDeferredOvertimeRow" hidden><span id="previewDeferredOvertimeLabel">上月加班（本月发放）</span><b id="previewDeferredOvertime">¥0.00</b></div>
           <div class="preview-row"><span>本月调休合计</span><b id="previewComp">1 天</b></div>
-          <div class="preview-row" id="previewConversionRow" hidden><span id="previewConversionLabel">调休兑换</span><b id="previewConversion">¥0.00</b></div>
+          <div class="preview-row" id="previewConversionRow" hidden><span id="previewConversionLabel">本月兑换（下月发放）</span><b id="previewConversion">¥0.00</b></div>
+          <div class="preview-row" id="previewDeferredConversionRow" hidden><span id="previewDeferredConversionLabel">上月兑换（本月发放）</span><b id="previewDeferredConversion">¥0.00</b></div>
+          <div class="preview-row" id="previewBonusRow" hidden><span id="previewBonusLabel">本月年终奖</span><b id="previewBonus">¥0.00</b></div>
           <div class="preview-row"><span>本月税前预计</span><b id="previewMonth">¥0.00</b></div>
           <div class="preview-row"><span>五险一金（个人）</span><b id="previewInsurance">¥0.00</b></div>
-          <div class="preview-row"><span>本月个税</span><b id="previewTax">¥0.00</b></div>
+          <div class="preview-row"><span>本月工资个税</span><b id="previewTax">¥0.00</b></div>
+          <div class="preview-row" id="previewBonusTaxRow" hidden><span id="previewBonusTaxLabel">年终奖个税（单独计税）</span><b id="previewBonusTax">¥0.00</b></div>
           <div class="preview-row"><span>党费</span><b id="previewParty">¥0.00</b></div>
           <div class="preview-row"><span>本月到手预计</span><b id="previewNet">¥0.00</b></div>
           <p class="preview-note" id="previewNote"></p>
@@ -467,22 +513,26 @@
         <section class="preview payslip-preview">
           <div class="preview-row"><span>固定月薪（基础 + 绩效）</span><b id="payslipFixed">¥0.00</b></div>
           <div class="preview-row"><span id="payslipDailyLabel">工作日日薪</span><b id="payslipDaily">¥0.00</b></div>
-          <div class="preview-row"><span id="payslipOvertimeLabel">周末加班</span><b id="payslipOvertime">¥0.00</b></div>
+          <div class="preview-row" id="payslipOvertimeRow"><span id="payslipOvertimeLabel">上月加班（本月发放）</span><b id="payslipOvertime">¥0.00</b></div>
+          <div class="preview-row" id="payslipCurrentOvertimeRow" hidden><span id="payslipCurrentOvertimeLabel">本月加班（下月发放）</span><b id="payslipCurrentOvertime">¥0.00</b></div>
           <div class="preview-row"><span>本月调休合计</span><b id="payslipComp">1 天</b></div>
-          <div class="preview-row" id="payslipConversionRow" hidden><span id="payslipConversionLabel">调休兑换</span><b id="payslipConversion">¥0.00</b></div>
+          <div class="preview-row" id="payslipConversionRow" hidden><span id="payslipConversionLabel">上月兑换（本月发放）</span><b id="payslipConversion">¥0.00</b></div>
+          <div class="preview-row" id="payslipCurrentConversionRow" hidden><span id="payslipCurrentConversionLabel">本月兑换（下月发放）</span><b id="payslipCurrentConversion">¥0.00</b></div>
+          <div class="preview-row" id="payslipBonusRow" hidden><span id="payslipBonusLabel">年终奖</span><b id="payslipBonus">¥0.00</b></div>
           <div class="preview-row"><span>本月税前</span><b id="payslipGross">¥0.00</b></div>
           <div class="preview-row"><span>五险一金（个人）</span><b id="payslipInsurance">¥0.00</b></div>
           <div class="preview-row"><span>累计应纳税所得额</span><b id="payslipCumulativeTaxable">¥0.00</b></div>
           <div class="preview-row"><span>本月适用预扣率</span><b id="payslipTaxRate">3%</b></div>
-          <div class="preview-row"><span>本月个税</span><b id="payslipTax">¥0.00</b></div>
+          <div class="preview-row"><span>本月工资个税</span><b id="payslipTax">¥0.00</b></div>
+          <div class="preview-row" id="payslipBonusTaxRow" hidden><span id="payslipBonusTaxLabel">年终奖个税</span><b id="payslipBonusTax">¥0.00</b></div>
           <div class="preview-row"><span>党费</span><b id="payslipParty">¥0.00</b></div>
           <div class="preview-row payslip-net"><span>本月到手</span><b id="payslipNet">¥0.00</b></div>
         </section>
 
         <section class="group">
           <h3>说明</h3>
-          <p class="hint">工资单按本机保存的薪资设置、调薪记录与加班记录计算；修改设置后，历史月份会按当前设置重新计算，暂不做月度快照。</p>
-          <p class="hint">锚点月份及之后的个税为「校准值」，锚点之前的月份为「模拟值」。个税采用居民工资薪金累计预扣法，每年 1 月自动从零开始。</p>
+          <p class="hint">工资单按本机保存的薪资设置、调薪记录、加班记录与年终奖记录计算；修改设置后，历史月份会按当前设置重新计算，暂不做月度快照。</p>
+          <p class="hint">加班费与调休兑换在次月发放并计入次月个税；年终奖按所选方式单独计税或并入发放当月综合所得。锚点月份及之后的个税为「校准值」，锚点之前为「模拟值」。</p>
         </section>
       </div>
 

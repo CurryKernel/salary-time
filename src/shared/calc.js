@@ -29,6 +29,16 @@
     { limit: 960000, rate: 35, deduction: 85920 },
     { limit: Infinity, rate: 45, deduction: 181920 }
   ]);
+  // 全年一次性奖金单独计税：奖金 ÷ 12 查按月换算后的综合所得税率表
+  const BONUS_TAX_BRACKETS = Object.freeze([
+    { limit: 3000, rate: 3, deduction: 0 },
+    { limit: 12000, rate: 10, deduction: 210 },
+    { limit: 25000, rate: 20, deduction: 1410 },
+    { limit: 35000, rate: 25, deduction: 2660 },
+    { limit: 55000, rate: 30, deduction: 4410 },
+    { limit: 80000, rate: 35, deduction: 7160 },
+    { limit: Infinity, rate: 45, deduction: 15160 }
+  ]);
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -47,9 +57,11 @@
     );
     s.overtimeRests = normalizeOvertimeRests(s.overtimeRests);
     s.compConversion = normalizeCompConversion(s.compConversion);
+    s.compConversions = normalizeCompConversions(s.compConversions);
     s.insurance = normalizeInsurance(s.insurance);
     s.salaryRaises = normalizeSalaryRaises(s.salaryRaises);
     s.tax = normalizeTax(s.tax);
+    s.yearEndBonuses = normalizeYearEndBonuses(s.yearEndBonuses);
     s.partyDues = Math.max(0, toNumber(s.partyDues, BASE.partyDues));
     return s;
   }
@@ -81,6 +93,24 @@
     };
   }
 
+  /** 按月份保存的兑换配额：{ 'YYYY-MM': { enabled, hours } } */
+  function normalizeCompConversions(input) {
+    const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+    const out = {};
+    for (const key of Object.keys(source)) {
+      const parsed = parseMonthKey(key);
+      if (!parsed) continue;
+      out[parsed.year + '-' + pad2(parsed.month + 1)] = normalizeCompConversion(source[key]);
+    }
+    return out;
+  }
+
+  /** 某月的兑换配额；没有记录时视为不兑换 */
+  function compConversionForMonthNormalized(s, year, month) {
+    const key = year + '-' + pad2(month + 1);
+    return normalizeCompConversion(s.compConversions ? s.compConversions[key] : null);
+  }
+
   function normalizeInsurance(input) {
     const source = input && typeof input === 'object' ? input : {};
     const rawBase = source.base;
@@ -102,6 +132,7 @@
       rate: Math.min(100, Math.max(0, toNumber(source.rate, 10))),
       monthlyReduction: Math.max(0, toNumber(source.monthlyReduction, 0)),
       anchorMonth: anchor ? anchor.year + '-' + pad2(anchor.month + 1) : '',
+      anchorIncome: normalizeNullableAmount(source.anchorIncome),
       anchorTaxable: normalizeNullableAmount(source.anchorTaxable),
       anchorTaxPaid: normalizeNullableAmount(source.anchorTaxPaid)
     };
@@ -150,6 +181,29 @@
     }
     return Array.from(byMonth.values())
       .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+  }
+
+  /** 年终奖记录：保留有效记录，按发放月份升序；同一月可同时存在多笔 */
+  function normalizeYearEndBonuses(input) {
+    if (!Array.isArray(input)) return [];
+    const list = [];
+    for (let index = 0; index < input.length; index++) {
+      const item = input[index];
+      if (!item || typeof item !== 'object') continue;
+      const parsed = parseMonthKey(item.month);
+      const amount = Number(item.amount);
+      if (!parsed || !Number.isFinite(amount) || amount <= 0) continue;
+      const taxMode = item.taxMode === 'combined' ? 'combined' : 'separate';
+      const taxPaid = normalizeNullableAmount(item.taxPaid);
+      list.push({
+        month: parsed.year + '-' + pad2(parsed.month + 1),
+        amount: round2(Math.max(0, amount)),
+        taxMode,
+        taxPaid: taxMode === 'separate' ? taxPaid : null,
+        id: typeof item.id === 'string' && item.id ? item.id : 'bonus-' + index
+      });
+    }
+    return list.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
   }
 
   /** 某月生效的月薪：取“生效月份 <= 当月”的最近一条调薪记录，否则用当前月薪 */
@@ -208,18 +262,151 @@
     };
   }
 
-  /** 某月税前收入：固定月薪 + 该月记录的加班费（可选计入本月调休兑换） */
-  function monthGrossNormalized(s, year, month, includeConversion) {
+  function previousMonth(year, month) {
+    return month === 0
+      ? { year: year - 1, month: 11 }
+      : { year, month: month - 1 };
+  }
+
+  /** 某月登记的年终奖记录 */
+  function bonusesForMonthNormalized(s, year, month) {
+    return s.yearEndBonuses.filter((item) => {
+      const parsed = parseMonthKey(item.month);
+      return parsed && parsed.year === year && parsed.month === month;
+    });
+  }
+
+  /** 年终奖单独计税：奖金 ÷ 12 查按月税率表 */
+  function separateBonusTax(amount) {
+    const value = Math.max(0, toNumber(amount, 0));
+    if (value <= 0) return { rate: 3, quickDeduction: 0, tax: 0 };
+    const monthly = value / 12;
+    let bracket = BONUS_TAX_BRACKETS[BONUS_TAX_BRACKETS.length - 1];
+    for (const item of BONUS_TAX_BRACKETS) {
+      if (monthly <= item.limit) {
+        bracket = item;
+        break;
+      }
+    }
+    return {
+      rate: bracket.rate,
+      quickDeduction: bracket.deduction,
+      tax: round2(Math.max(0, value * bracket.rate / 100 - bracket.deduction))
+    };
+  }
+
+  /**
+   * 某月年终奖汇总。
+   * separate = 单独计税，不并入当月综合所得；combined = 并入当月综合所得。
+   * taxPaid 为个税 APP / 工资条上的实际扣税，单独计税时优先使用。
+   */
+  function bonusSummaryForMonthNormalized(s, year, month) {
+    const summary = {
+      amount: 0,
+      separateAmount: 0,
+      combinedAmount: 0,
+      separateTax: 0,
+      estimatedTax: 0,
+      actualTax: 0,
+      bonusRate: 0,
+      records: []
+    };
+    for (const record of bonusesForMonthNormalized(s, year, month)) {
+      summary.amount += record.amount;
+      if (record.taxMode === 'combined') {
+        summary.combinedAmount += record.amount;
+        summary.records.push(Object.assign({}, record, {
+          estimatedTax: 0,
+          tax: 0,
+          rate: 0,
+          taxSource: 'combined'
+        }));
+        continue;
+      }
+      summary.separateAmount += record.amount;
+      const estimated = separateBonusTax(record.amount);
+      const tax = record.taxPaid == null ? estimated.tax : record.taxPaid;
+      summary.separateTax += tax;
+      summary.estimatedTax += estimated.tax;
+      if (record.taxPaid != null) summary.actualTax += record.taxPaid;
+      summary.bonusRate = Math.max(summary.bonusRate, estimated.rate);
+      summary.records.push(Object.assign({}, record, {
+        estimatedTax: estimated.tax,
+        tax,
+        rate: estimated.rate,
+        taxSource: record.taxPaid == null ? 'estimated' : 'actual'
+      }));
+    }
+    summary.amount = round2(summary.amount);
+    summary.separateAmount = round2(summary.separateAmount);
+    summary.combinedAmount = round2(summary.combinedAmount);
+    summary.separateTax = round2(summary.separateTax);
+    summary.estimatedTax = round2(summary.estimatedTax);
+    summary.actualTax = round2(summary.actualTax);
+    return summary;
+  }
+
+  /** 某月选择「发工资」的周末加班与兑换配额（这两项在次月发放） */
+  function paidOvertimeForMonthNormalized(s, year, month) {
     const monthSettings = settingsForMonthNormalized(s, year, month);
-    let gross = monthSettings.baseSalary + monthSettings.bonusSalary;
+    let pay = 0;
+    let paidDays = 0;
+    let compDays = 0;
     for (const entry of monthSettings.overtimeDays) {
       const date = parseDateKey(entry.date);
       if (!date || date.getFullYear() !== year || date.getMonth() !== month) continue;
-      gross += dayAmountForDate(date, monthSettings);
+      if (entry.compTime) {
+        compDays += 1;
+        continue;
+      }
+      paidDays += 1;
+      pay += dayAmountForDate(date, monthSettings);
     }
-    if (includeConversion && monthSettings.compConversion.enabled) {
-      gross += round2(monthSettings.compConversion.hours * overtimeHourly(monthSettings.baseSalary));
+    return { pay: round2(pay), paidDays, compDays };
+  }
+
+  function conversionPayForMonthNormalized(s, year, month) {
+    const monthSettings = settingsForMonthNormalized(s, year, month);
+    const hourly = overtimeHourly(monthSettings.baseSalary);
+    const conversion = compConversionForMonthNormalized(monthSettings, year, month);
+    if (!conversion.enabled) {
+      return { hours: 0, hourly, pay: 0 };
     }
+    const hours = conversion.hours;
+    return { hours, hourly, pay: round2(hours * hourly) };
+  }
+
+  /** 上月加班与兑换配额，在本月工资中发放 */
+  function deferredOvertimeForMonthNormalized(s, year, month) {
+    const prev = previousMonth(year, month);
+    const overtime = paidOvertimeForMonthNormalized(s, prev.year, prev.month);
+    const conversion = conversionPayForMonthNormalized(s, prev.year, prev.month);
+    return {
+      previousYear: prev.year,
+      previousMonth: prev.month,
+      overtimePay: overtime.pay,
+      paidOvertimeDays: overtime.paidDays,
+      compOvertimeDays: overtime.compDays,
+      conversionHours: conversion.hours,
+      conversionHourly: conversion.hourly,
+      conversionPay: conversion.pay,
+      total: round2(overtime.pay + conversion.pay)
+    };
+  }
+
+  /**
+   * 某月税前收入：
+   * 固定月薪 + 上月发工资的加班费 + 上月兑换配额 + 本月年终奖（可选含单独计税部分）。
+   * 本月自己的加班费与兑换配额顺延到下月，不计入本月。
+   */
+  function monthGrossNormalized(s, year, month, options) {
+    const includeSeparate = !options || options.includeSeparate !== false;
+    const monthSettings = settingsForMonthNormalized(s, year, month);
+    let gross = monthSettings.baseSalary + monthSettings.bonusSalary;
+    gross += deferredOvertimeForMonthNormalized(s, year, month).total;
+    const bonus = bonusSummaryForMonthNormalized(s, year, month);
+    gross += bonus.combinedAmount;
+    if (includeSeparate) gross += bonus.separateAmount;
     return round2(gross);
   }
 
@@ -229,13 +416,40 @@
     return round2(gross - insurance.total - TAX_THRESHOLD - s.tax.monthlyReduction);
   }
 
+  /**
+   * 用累计收入推算累计应纳税所得额（当未直接填写应纳税所得额时使用）：
+   * 累计收入 − 5000 × 月数 − 累计五险一金 − 累计专项附加扣除。
+   */
+  function estimateAnchorTaxable(s, year, month, income) {
+    const months = month + 1;
+    let gross = 0;
+    let insuranceTotal = 0;
+    for (let m = 0; m <= month; m++) {
+      gross += monthGrossNormalized(s, year, m, { includeSeparate: false });
+      insuranceTotal += monthlyInsurance(settingsForMonthNormalized(s, year, m)).total;
+    }
+    const taxable = income - TAX_THRESHOLD * months - insuranceTotal -
+      s.tax.monthlyReduction * months;
+    return round2(Math.max(0, taxable));
+  }
+
   /** 同一纳税年度内，锚点（含锚点月）之后才生效；跨年自动从零开始 */
   function taxAnchorNormalized(s, year, month) {
     const parsed = parseMonthKey(s.tax.anchorMonth);
     if (!parsed) return null;
     if (parsed.year !== year || parsed.month > month) return null;
-    if (s.tax.anchorTaxable == null || s.tax.anchorTaxPaid == null) return null;
-    return { month: parsed.month, taxable: s.tax.anchorTaxable, tax: s.tax.anchorTaxPaid };
+    if (s.tax.anchorTaxPaid == null) return null;
+    let taxable = s.tax.anchorTaxable;
+    if (taxable == null && s.tax.anchorIncome != null) {
+      taxable = estimateAnchorTaxable(s, parsed.year, parsed.month, s.tax.anchorIncome);
+    }
+    if (taxable == null) return null;
+    return {
+      month: parsed.month,
+      taxable,
+      tax: s.tax.anchorTaxPaid,
+      income: s.tax.anchorIncome
+    };
   }
 
   function isTaxCalibrated(settings, now) {
@@ -248,10 +462,12 @@
    * 累计预扣法逐月滚算：
    * 锚点月及之后用校准累计值起步，其后每月重新查档，
    * 本月个税 = 本月累计应扣税 − 上月累计应扣税。
+   * targetGross 为当月「应纳税」税前收入（不含单独计税年终奖）。
    */
   function taxForMonth(settings, year, month, targetGross) {
     const s = normalizeSettings(settings);
     const anchor = taxAnchorNormalized(s, year, month);
+    const bonus = bonusSummaryForMonthNormalized(s, year, month);
     const result = {
       calibrated: !!anchor,
       source: anchor ? 'calibrated' : 'simulated',
@@ -259,6 +475,12 @@
       taxable: 0,
       cumulativeTaxable: 0,
       cumulativeTax: 0,
+      salaryTax: 0,
+      bonusTax: bonus.separateTax,
+      bonusRate: bonus.bonusRate,
+      bonusAmount: bonus.amount,
+      bonusSeparateAmount: bonus.separateAmount,
+      bonusCombinedAmount: bonus.combinedAmount,
       amount: 0
     };
 
@@ -267,7 +489,7 @@
       let beforeTaxable = 0;
       let beforeTax = 0;
       for (let m = 0; m < month; m++) {
-        const gross = monthGrossNormalized(s, year, m, false);
+        const gross = monthGrossNormalized(s, year, m, { includeSeparate: false });
         beforeTaxable = round2(beforeTaxable + monthlyTaxableNormalized(s, year, m, gross));
         beforeTax = cumulativeTaxFor(beforeTaxable).tax;
       }
@@ -275,7 +497,8 @@
       result.taxable = round2(anchor.taxable - beforeTaxable);
       result.cumulativeTaxable = round2(anchor.taxable);
       result.cumulativeTax = round2(anchor.tax);
-      result.amount = round2(anchor.tax - beforeTax);
+      result.salaryTax = round2(anchor.tax - beforeTax);
+      result.amount = round2(result.salaryTax + bonus.separateTax);
       return result;
     }
 
@@ -289,7 +512,7 @@
     for (let m = startMonth; m <= month; m++) {
       const gross = m === month && Number.isFinite(targetGross)
         ? targetGross
-        : monthGrossNormalized(s, year, m, false);
+        : monthGrossNormalized(s, year, m, { includeSeparate: false });
       taxable = monthlyTaxableNormalized(s, year, m, gross);
       cumulativeTaxable = round2(cumulativeTaxable + taxable);
       const bracket = taxBracketFor(cumulativeTaxable);
@@ -304,7 +527,8 @@
     result.taxable = round2(taxable);
     result.cumulativeTaxable = round2(cumulativeTaxable);
     result.cumulativeTax = round2(cumulativeTax);
-    result.amount = round2(amount);
+    result.salaryTax = round2(amount);
+    result.amount = round2(amount + bonus.separateTax);
     return result;
   }
 
@@ -635,6 +859,25 @@
     return dayAmount * fractionAt(now, settings);
   }
 
+  /** 固定月薪在当天应摊到的金额；周末加班、月末周六等不计入固定月薪 */
+  function fixedDayAmountForDate(date, settings) {
+    if (isOvertimeDay(date, settings)) return 0;
+    const weekday = date.getDay();
+    return weekday >= 1 && weekday <= 5
+      ? normalDailyAmount(settings, date.getFullYear(), date.getMonth())
+      : 0;
+  }
+
+  /** 固定月薪截至某天的累计；加班费与年终奖另行加总 */
+  function fixedEarnedOnDate(date, now, settings) {
+    const amount = fixedDayAmountForDate(date, settings);
+    const key = dateKey(date);
+    const todayKey = dateKey(now);
+    if (key < todayKey) return amount;
+    if (key > todayKey) return 0;
+    return amount * fractionAt(now, settings);
+  }
+
   function sumDays(startDate, endDate, now, settings, fullDay) {
     let total = 0;
     const cursor = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
@@ -676,16 +919,17 @@
     const lastSaturdayDay = lastSaturdayOfMonth(year, month);
     const lastSaturday = new Date(year, month, lastSaturdayDay);
 
-    let monthProjected = 0;
+    const monthlyWorkdays = countWeekdays(year, month);
+    const fixedMonthly = s.baseSalary + s.bonusSalary;
+    const normalDaily = monthlyWorkdays > 0 ? fixedMonthly / monthlyWorkdays : 0;
+
     let monthOvertime = 0;
     let monthOvertimeDays = 0;
     let monthPaidOvertimeDays = 0;
     let monthCompOvertimeDays = 0;
     for (let d = 1; d <= totalDays; d++) {
       const cursor = new Date(year, month, d);
-      const amount = dayAmountForDate(cursor, s);
-      monthProjected += amount;
-      // 手动添加的周末加班单独统计，便于在设置页展示其对本月的贡献
+      // 手动添加的周末加班单独统计；发工资的加班费顺延到下月
       const overtime = overtimeEntryForDate(cursor, s);
       if (overtime) {
         monthOvertimeDays += 1;
@@ -693,41 +937,52 @@
           monthCompOvertimeDays += 1;
         } else {
           monthPaidOvertimeDays += 1;
-          monthOvertime += amount;
+          monthOvertime += dayAmountForDate(cursor, s);
         }
       }
     }
+    monthOvertime = round2(monthOvertime);
+
     // 每个月都有一个月末周六，自动转 1 天调休
     const monthEndCompDays = lastSaturdayDay > 0 ? 1 : 0;
     const monthCompDays = monthEndCompDays + monthCompOvertimeDays;
-    let monthly = 0;
-    for (let d = 1; d <= day; d++) {
-      monthly += earnedOnDate(new Date(year, month, d), date, s);
-    }
 
-    // 本月调休兑换：按加班时薪把若干小时兑换成工资，计入本月累计 / 税前 / 个税
-    const conversionHours = s.compConversion.enabled ? s.compConversion.hours : 0;
-    const conversionHourly = overtimeHourly(s.baseSalary);
-    const conversionPay = round2(conversionHours * conversionHourly);
-    monthly += conversionPay;
-    monthProjected += conversionPay;
+    // 本月固定月薪的已赚进度（不含加班与年终奖）
+    let monthlyFixed = 0;
+    for (let d = 1; d <= day; d++) {
+      monthlyFixed += fixedEarnedOnDate(new Date(year, month, d), date, s);
+    }
+    monthlyFixed = round2(monthlyFixed);
+
+    // 本月兑换配额与上月发工资的加班费：加班费与兑换配额均在次月发放
+    const conversion = conversionPayForMonthNormalized(base, year, month);
+    const conversionHours = conversion.hours;
+    const conversionHourly = conversion.hourly;
+    const conversionPay = conversion.pay;
+    const deferred = deferredOvertimeForMonthNormalized(base, year, month);
+    const bonus = bonusSummaryForMonthNormalized(base, year, month);
+
+    const monthly = round2(monthlyFixed + deferred.total + bonus.amount);
+    const monthProjected = round2(fixedMonthly + deferred.total + bonus.amount);
 
     const monday = startOfWeekMonday(date);
     const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
     const weekly = sumDays(monday, date, date, s, false);
     const weekProjected = sumDays(monday, sunday, date, s, true);
 
-    const monthlyWorkdays = countWeekdays(year, month);
-    const fixedMonthly = s.baseSalary + s.bonusSalary;
-    const normalDaily = monthlyWorkdays > 0 ? fixedMonthly / monthlyWorkdays : 0;
     const hourlyRate = period.totalSeconds > 0 ? dayAmount / (period.totalSeconds / 3600) : 0;
 
     const insurance = monthlyInsurance(s);
     // 累计预扣法：按当年 1 月起逐月滚算（或从个税 APP 校准锚点滚算）
-    const tax = taxForMonth(base, year, month, monthProjected);
+    // 单独计税的年终奖不进入综合所得，只单独加税
+    const monthProjectedTaxable = round2(monthProjected - bonus.separateAmount);
+    const tax = taxForMonth(base, year, month, monthProjectedTaxable);
+    const salaryTax = tax.salaryTax;
+    const bonusTax = tax.bonusTax;
     const taxAmount = tax.amount;
     const partyDues = round2(s.partyDues);
-    const netMonthly = round2(Math.max(0, monthProjected - insurance.total - taxAmount - partyDues));
+    const netMonthly = round2(Math.max(0,
+      monthProjected - insurance.total - salaryTax - bonusTax - partyDues));
 
     return {
       now: date,
@@ -746,12 +1001,27 @@
       monthly,
       weekly,
       monthProjected,
+      monthlyFixed,
       monthOvertime,
       monthOvertimeDays,
-      conversionEnabled: s.compConversion.enabled,
+      conversionEnabled: conversion.hours > 0 && conversion.pay > 0,
       conversionHours,
       conversionHourly,
       conversionPay,
+      deferredOvertimePay: deferred.overtimePay,
+      deferredOvertimeDays: deferred.paidOvertimeDays,
+      deferredCompOvertimeDays: deferred.compOvertimeDays,
+      deferredConversionHours: deferred.conversionHours,
+      deferredConversionHourly: deferred.conversionHourly,
+      deferredConversionPay: deferred.conversionPay,
+      deferredOvertimeTotal: deferred.total,
+      bonusAmount: bonus.amount,
+      bonusSeparateAmount: bonus.separateAmount,
+      bonusCombinedAmount: bonus.combinedAmount,
+      bonusTax,
+      bonusTaxRate: tax.bonusRate,
+      bonusNet: round2(bonus.amount - bonusTax),
+      bonusRecords: bonus.records,
       monthPaidOvertimeDays,
       monthCompOvertimeDays,
       monthEndCompDays,
@@ -769,6 +1039,7 @@
       taxCumulativeTax: tax.cumulativeTax,
       taxSource: tax.source,
       taxCalibrated: tax.calibrated,
+      salaryTax,
       taxAmount,
       partyDues,
       netMonthly,
@@ -794,6 +1065,7 @@
     WEEKDAY_NAMES,
     TAX_THRESHOLD,
     TAX_BRACKETS,
+    BONUS_TAX_BRACKETS,
     // 工具
     normalizeSettings,
     formatDateKey,
@@ -812,18 +1084,24 @@
     workPeriod,
     dayType,
     dayAmountForDate,
+    fixedDayAmountForDate,
     fractionAt,
     phaseAt,
     remainingSecondsAt,
     earnedOnDate,
+    fixedEarnedOnDate,
     startOfWeekMonday,
     // 调薪 / 个税（累计预扣法）
     parseMonthKey,
     normalizeSalaryRaises,
+    normalizeYearEndBonuses,
     salaryForMonth,
     overtimeHourly,
     taxBracketFor,
     cumulativeTaxFor,
+    separateBonusTax,
+    bonusSummaryForMonthNormalized,
+    deferredOvertimeForMonthNormalized,
     isTaxCalibrated,
     taxForMonth,
     // 主计算

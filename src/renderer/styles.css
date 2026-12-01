@@ -722,6 +722,11 @@ body {
   color: var(--text-faint);
 }
 
+.input-box input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .widget.theme-light .raise-form .btn.add {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.28);

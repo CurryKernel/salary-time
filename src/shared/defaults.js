@@ -26,8 +26,11 @@
       { start: '12:00', end: '13:30' },
       { start: '18:00', end: '18:30' }
     ],
-    // 本月调休兑换：按加班时薪把若干小时调休兑换为工资
+    // 本月调休兑换：按加班时薪把若干小时调休兑换为工资（旧版单月字段，保留兼容）
     compConversion: { enabled: false, hours: 0 },
+    // 按月份记录的兑换配额：{ 'YYYY-MM': { enabled, hours } }
+    // 当月兑换的金额顺延到下月工资发放
+    compConversions: {},
     // 五险一金（个人缴纳部分）：base 为 null 时使用基础工资
     insurance: {
       base: null,
@@ -42,9 +45,14 @@
       rate: 10,
       monthlyReduction: 0,
       anchorMonth: '',
+      // 从个税 APP 抄录的累计收入（选填，用于推算累计应纳税所得额）
+      anchorIncome: null,
       anchorTaxable: null,
       anchorTaxPaid: null
     },
+    // 年终奖记录：{ month: 'YYYY-MM', amount, taxMode: 'separate' | 'combined', taxPaid: number|null }
+    // separate = 单独计税；combined = 并入发放当月综合所得
+    yearEndBonuses: [],
     // 党费：固定金额，在个税后扣除
     partyDues: 0,
     // 窗口 / 系统
