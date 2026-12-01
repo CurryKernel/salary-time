@@ -124,6 +124,49 @@
     };
   }
 
+  /** 专项附加扣除记录：按开始/结束月份分段，空月份表示不限制 */
+  function normalizeSpecialDeductions(input) {
+    if (!Array.isArray(input)) return [];
+    const list = [];
+    for (const item of input) {
+      if (!item || typeof item !== 'object') continue;
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const start = parseMonthKey(item.startMonth);
+      const end = parseMonthKey(item.endMonth);
+      const startMonth = start ? start.year + '-' + pad2(start.month + 1) : '';
+      const endMonth = end ? end.year + '-' + pad2(end.month + 1) : '';
+      if (startMonth && endMonth && endMonth < startMonth) continue;
+      list.push({
+        amount: round2(Math.max(0, amount)),
+        startMonth,
+        endMonth
+      });
+    }
+    return list.sort((a, b) => {
+      if (a.startMonth === b.startMonth) return 0;
+      if (!a.startMonth) return -1;
+      if (!b.startMonth) return 1;
+      return a.startMonth < b.startMonth ? -1 : 1;
+    });
+  }
+
+  /** 某月适用的专项附加扣除：有记录时按记录求和，否则沿用旧版全年额度 */
+  function specialDeductionForMonthNormalized(s, year, month) {
+    const target = monthIndex(year, month);
+    const records = s.tax.specialDeductions || [];
+    if (records.length === 0) return round2(Math.max(0, s.tax.monthlyReduction));
+    let total = 0;
+    for (const record of records) {
+      const start = parseMonthKey(record.startMonth);
+      const end = parseMonthKey(record.endMonth);
+      if (start && monthIndex(start.year, start.month) > target) continue;
+      if (end && monthIndex(end.year, end.month) < target) continue;
+      total += record.amount;
+    }
+    return round2(total);
+  }
+
   function normalizeTax(input) {
     const source = input && typeof input === 'object' ? input : {};
     const anchor = parseMonthKey(source.anchorMonth);
@@ -131,6 +174,7 @@
       // 旧版固定税率：保留字段但不参与计算
       rate: Math.min(100, Math.max(0, toNumber(source.rate, 10))),
       monthlyReduction: Math.max(0, toNumber(source.monthlyReduction, 0)),
+      specialDeductions: normalizeSpecialDeductions(source.specialDeductions),
       anchorMonth: anchor ? anchor.year + '-' + pad2(anchor.month + 1) : '',
       anchorIncome: normalizeNullableAmount(source.anchorIncome),
       anchorTaxable: normalizeNullableAmount(source.anchorTaxable),
@@ -413,7 +457,8 @@
   function monthlyTaxableNormalized(s, year, month, gross) {
     const monthSettings = settingsForMonthNormalized(s, year, month);
     const insurance = monthlyInsurance(monthSettings);
-    return round2(gross - insurance.total - TAX_THRESHOLD - s.tax.monthlyReduction);
+    const specialDeduction = specialDeductionForMonthNormalized(s, year, month);
+    return round2(gross - insurance.total - TAX_THRESHOLD - specialDeduction);
   }
 
   /**
@@ -424,12 +469,14 @@
     const months = month + 1;
     let gross = 0;
     let insuranceTotal = 0;
+    let specialDeductionTotal = 0;
     for (let m = 0; m <= month; m++) {
       gross += monthGrossNormalized(s, year, m, { includeSeparate: false });
       insuranceTotal += monthlyInsurance(settingsForMonthNormalized(s, year, m)).total;
+      specialDeductionTotal += specialDeductionForMonthNormalized(s, year, m);
     }
     const taxable = income - TAX_THRESHOLD * months - insuranceTotal -
-      s.tax.monthlyReduction * months;
+      specialDeductionTotal;
     return round2(Math.max(0, taxable));
   }
 
@@ -973,6 +1020,7 @@
     const hourlyRate = period.totalSeconds > 0 ? dayAmount / (period.totalSeconds / 3600) : 0;
 
     const insurance = monthlyInsurance(s);
+    const taxReduction = specialDeductionForMonthNormalized(base, year, month);
     // 累计预扣法：按当年 1 月起逐月滚算（或从个税 APP 校准锚点滚算）
     // 单独计税的年终奖不进入综合所得，只单独加税
     const monthProjectedTaxable = round2(monthProjected - bonus.separateAmount);
@@ -1033,7 +1081,7 @@
       insuranceTotal: insurance.total,
       taxRate: tax.rate,
       taxRateApplied: tax.rate,
-      taxReduction: s.tax.monthlyReduction,
+      taxReduction,
       taxBase: tax.taxable,
       taxCumulativeTaxable: tax.cumulativeTaxable,
       taxCumulativeTax: tax.cumulativeTax,
@@ -1095,6 +1143,8 @@
     parseMonthKey,
     normalizeSalaryRaises,
     normalizeYearEndBonuses,
+    normalizeSpecialDeductions,
+    specialDeductionForMonthNormalized,
     salaryForMonth,
     overtimeHourly,
     taxBracketFor,

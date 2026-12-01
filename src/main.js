@@ -560,15 +560,47 @@ function sanitizeNullableAmount(value) {
   return Number.isFinite(n) ? clamp(n, 0, 1e12, 0) : null;
 }
 
+function sanitizeSpecialDeductions(input) {
+  if (!Array.isArray(input)) return [];
+  const list = [];
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    const amount = clamp(item.amount, 0, 1e9, 0);
+    if (amount <= 0) continue;
+    const startMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(item.startMonth || '').trim())
+      ? String(item.startMonth).trim()
+      : '';
+    const endMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(item.endMonth || '').trim())
+      ? String(item.endMonth).trim()
+      : '';
+    if (startMonth && endMonth && endMonth < startMonth) continue;
+    list.push({ amount, startMonth, endMonth });
+  }
+  return list.sort((a, b) => {
+    if (a.startMonth === b.startMonth) return 0;
+    if (!a.startMonth) return -1;
+    if (!b.startMonth) return 1;
+    return a.startMonth < b.startMonth ? -1 : 1;
+  });
+}
+
 function sanitizeTax(input) {
   const source = input && typeof input === 'object' ? input : {};
   const anchorMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(source.anchorMonth || '').trim())
     ? String(source.anchorMonth).trim()
     : '';
+  const specialDeductions = sanitizeSpecialDeductions(source.specialDeductions);
+  let monthlyReduction = clamp(source.monthlyReduction, 0, 1e9, 0);
+  // 旧版全年固定额度迁移为一条“长期”记录
+  if (specialDeductions.length === 0 && monthlyReduction > 0) {
+    specialDeductions.push({ amount: monthlyReduction, startMonth: '', endMonth: '' });
+    monthlyReduction = 0;
+  }
   return {
     // 旧版固定税率：保留字段以兼容旧配置，不再参与计算
     rate: clamp(source.rate, 0, 100, 10),
-    monthlyReduction: clamp(source.monthlyReduction, 0, 1e9, 0),
+    monthlyReduction,
+    specialDeductions,
     anchorMonth,
     anchorIncome: sanitizeNullableAmount(source.anchorIncome),
     anchorTaxable: sanitizeNullableAmount(source.anchorTaxable),

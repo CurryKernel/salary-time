@@ -242,6 +242,40 @@ async function main() {
   ok('累计收入已持久化',
     calls.saves.some((p) => p.tax && p.tax.anchorIncome === 120000));
 
+  // 专项附加扣除：按月份分段
+  await run(`(() => {
+    const now = new Date();
+    const month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    document.getElementById('taxReduction').value = '2000';
+    document.getElementById('taxReductionStart').value = month;
+    document.getElementById('taxReductionEnd').value = '';
+    document.getElementById('taxReductionAddBtn').click();
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    count: document.querySelectorAll('#taxReductionList .raise-item').length,
+    text: document.getElementById('taxReductionList').textContent,
+    preview: document.getElementById('taxReductionPreview').textContent
+  })`);
+  ok('添加专项附加扣除记录',
+    state.count === 1 && state.text.includes('2,000.00') &&
+    state.text.includes('起'), state.text);
+  ok('本月专项附加扣除预览联动',
+    state.preview === '¥2,000.00 / 月', state.preview);
+  ok('专项附加扣除记录已持久化',
+    calls.saves.some((p) => p.tax && Array.isArray(p.tax.specialDeductions) &&
+      p.tax.specialDeductions.length === 1 && p.tax.specialDeductions[0].amount === 2000));
+
+  await run(`document.querySelector('#taxReductionList .tax-reduction-remove').click()`);
+  await sleep(700);
+  state = await run(`({
+    count: document.querySelectorAll('#taxReductionList .raise-item').length,
+    preview: document.getElementById('taxReductionPreview').textContent
+  })`);
+  ok('删除专项附加扣除记录',
+    state.count === 0 && state.preview === '¥0.00 / 月',
+    state.count + ' / ' + state.preview);
+
   // 年终奖记录：单独计税
   await run(`(() => {
     const now = new Date();

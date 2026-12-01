@@ -119,6 +119,12 @@
     housingFundUnit: $('housingFundUnit'),
     insurancePreview: $('insurancePreview'),
     taxReduction: $('taxReduction'),
+    taxReductionPreview: $('taxReductionPreview'),
+    taxReductionStart: $('taxReductionStart'),
+    taxReductionEnd: $('taxReductionEnd'),
+    taxReductionAddBtn: $('taxReductionAddBtn'),
+    taxReductionList: $('taxReductionList'),
+    taxReductionError: $('taxReductionError'),
     taxAnchorMonth: $('taxAnchorMonth'),
     taxAnchorIncome: $('taxAnchorIncome'),
     taxAnchorTaxable: $('taxAnchorTaxable'),
@@ -467,6 +473,7 @@
     setText(ui.previewNet, '¥' + formatMoney(c.netMonthly));
     setText(ui.insurancePreview, '¥' + formatMoney(c.insuranceTotal));
     setText(ui.taxPreview, '¥' + formatMoney(c.salaryTax));
+    setText(ui.taxReductionPreview, '¥' + formatMoney(c.taxReduction) + ' / 月');
     setText(ui.taxCumulativePreview, '¥' + formatMoney(c.taxCumulativeTaxable));
     setText(ui.taxRatePreview, trimNumber(c.taxRateApplied) + '%');
 
@@ -531,7 +538,11 @@
     setText(ui.housingFundUnit, housingFund.mode === 'fixed' ? '元' : '%');
 
     const tax = settings.tax || {};
-    setValue(ui.taxReduction, trimNumber(tax.monthlyReduction || 0));
+    setValue(ui.taxReduction, '0');
+    const yearStart = new Date().getFullYear() + '-01';
+    if (ui.taxReductionStart && !ui.taxReductionStart.value) {
+      ui.taxReductionStart.value = yearStart;
+    }
     setValue(ui.taxAnchorMonth, tax.anchorMonth || '');
     setValue(ui.taxAnchorIncome, tax.anchorIncome == null ? '' : trimNumber(tax.anchorIncome));
     setValue(ui.taxAnchorTaxable, tax.anchorTaxable == null ? '' : trimNumber(tax.anchorTaxable));
@@ -554,6 +565,7 @@
     renderOvertimeList();
     renderRaiseList();
     renderBonusList();
+    renderTaxReductionList();
     if (ui.raiseMonth && !ui.raiseMonth.value) ui.raiseMonth.value = currentMonthKey();
   }
 
@@ -1226,18 +1238,7 @@
       ui.housingFundValue, ui.housingFundUnit);
 
     bindTaxCalibration();
-
-    ui.taxReduction.addEventListener('input', () => {
-      const value = Number(ui.taxReduction.value);
-      if (!Number.isFinite(value) || value < 0) return;
-      commit({ tax: Object.assign({}, settings.tax, { monthlyReduction: Math.min(1e9, value) }) },
-        { refresh: true });
-    });
-    ui.taxReduction.addEventListener('blur', () => {
-      const value = Math.min(1e9, Math.max(0, Number(ui.taxReduction.value) || 0));
-      ui.taxReduction.value = trimNumber(value);
-      commit({ tax: Object.assign({}, settings.tax, { monthlyReduction: value }) }, { refresh: true });
-    });
+    bindSpecialDeductions();
 
     ui.partyDues.addEventListener('input', () => {
       const value = Number(ui.partyDues.value);
@@ -1253,6 +1254,131 @@
 
   function patchTax(changes) {
     commit({ tax: Object.assign({}, settings.tax, changes) }, { refresh: true });
+  }
+
+  /* --------------------------- 专项附加扣除记录 --------------------------- */
+
+  function bindSpecialDeductions() {
+    if (!ui.taxReductionAddBtn) return;
+    ui.taxReductionAddBtn.addEventListener('click', addTaxReductionRecord);
+    ui.taxReductionList.addEventListener('click', onTaxReductionListClick);
+    [ui.taxReduction, ui.taxReductionStart, ui.taxReductionEnd].forEach((input) => {
+      input.addEventListener('input', clearTaxReductionError);
+    });
+    if (ui.taxReductionStart && !ui.taxReductionStart.value) {
+      ui.taxReductionStart.value = new Date().getFullYear() + '-01';
+    }
+  }
+
+  function currentTaxReductions() {
+    return settings.tax && Array.isArray(settings.tax.specialDeductions)
+      ? settings.tax.specialDeductions
+      : [];
+  }
+
+  function addTaxReductionRecord() {
+    clearTaxReductionError();
+    const amount = Number(ui.taxReduction.value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showTaxReductionError('请填写大于 0 的每月抵扣额度');
+      return;
+    }
+    const year = new Date().getFullYear();
+    const startValue = ui.taxReductionStart.value.trim();
+    const startMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(startValue)
+      ? startValue
+      : year + '-01';
+    const endValue = ui.taxReductionEnd.value.trim();
+    const endMonth = endValue === '' ? '' : endValue;
+    if (endMonth && !/^\d{4}-(0[1-9]|1[0-2])$/.test(endMonth)) {
+      showTaxReductionError('结束月份格式不正确');
+      return;
+    }
+    if (endMonth && endMonth < startMonth) {
+      showTaxReductionError('结束月份不能早于开始月份');
+      return;
+    }
+    const list = currentTaxReductions().slice();
+    list.push({
+      amount: Math.min(1e9, amount),
+      startMonth,
+      endMonth
+    });
+    commit({
+      tax: Object.assign({}, settings.tax, {
+        specialDeductions: list,
+        monthlyReduction: 0
+      })
+    }, { refresh: true });
+    ui.taxReduction.value = '0';
+  }
+
+  function onTaxReductionListClick(event) {
+    const button = event.target.closest('.tax-reduction-remove');
+    if (!button) return;
+    const index = Number(button.dataset.index);
+    const list = currentTaxReductions().filter((item, i) => i !== index);
+    commit({
+      tax: Object.assign({}, settings.tax, {
+        specialDeductions: list,
+        monthlyReduction: 0
+      })
+    }, { refresh: true });
+  }
+
+  function renderTaxReductionList() {
+    if (!ui.taxReductionList) return;
+    ui.taxReductionList.textContent = '';
+    const list = currentTaxReductions();
+    if (list.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'raise-empty';
+      const legacy = settings.tax && Number(settings.tax.monthlyReduction) > 0;
+      empty.textContent = legacy
+        ? '当前使用旧版全年额度 ¥' + formatMoney(settings.tax.monthlyReduction) + ' / 月'
+        : '暂无专项附加扣除记录';
+      ui.taxReductionList.appendChild(empty);
+      return;
+    }
+    list.forEach((item, index) => {
+      const row = document.createElement('li');
+      row.className = 'raise-item';
+
+      const label = document.createElement('span');
+      label.className = 'raise-month-label';
+      label.textContent = item.startMonth
+        ? (item.endMonth ? item.startMonth + ' 至 ' + item.endMonth : item.startMonth + ' 起')
+        : '全年';
+      row.appendChild(label);
+
+      const detail = document.createElement('span');
+      detail.className = 'raise-detail';
+      detail.textContent = '¥' + formatMoney(item.amount) + ' / 月';
+      row.appendChild(detail);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'raise-remove tax-reduction-remove';
+      remove.dataset.index = String(index);
+      remove.textContent = '×';
+      remove.title = '删除该抵扣记录';
+      remove.setAttribute('aria-label', '删除 ' + label.textContent + ' 的专项附加扣除');
+      row.appendChild(remove);
+
+      ui.taxReductionList.appendChild(row);
+    });
+  }
+
+  function showTaxReductionError(message) {
+    if (!ui.taxReductionError) return;
+    ui.taxReductionError.textContent = message;
+    ui.taxReductionError.hidden = false;
+  }
+
+  function clearTaxReductionError() {
+    if (!ui.taxReductionError) return;
+    ui.taxReductionError.hidden = true;
+    ui.taxReductionError.textContent = '';
   }
 
   function readTaxAnchorMonth() {
@@ -1613,6 +1739,9 @@
     if (Object.prototype.hasOwnProperty.call(patch, 'overtimeDays')) renderOvertimeList();
     if (Object.prototype.hasOwnProperty.call(patch, 'salaryRaises')) renderRaiseList();
     if (Object.prototype.hasOwnProperty.call(patch, 'yearEndBonuses')) renderBonusList();
+    if (patch.tax && Object.prototype.hasOwnProperty.call(patch.tax, 'specialDeductions')) {
+      renderTaxReductionList();
+    }
     scheduleSave();
   }
 

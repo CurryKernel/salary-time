@@ -39,11 +39,15 @@
     },
     // 个税：居民工资薪金累计预扣法，减除费用固定 5000
     // rate 为旧版固定税率字段，仅保留用于兼容旧配置，不再参与计算
-    // monthlyReduction 即专项附加扣除（每月）
+    // monthlyReduction 为旧版全年固定额度，specialDeductions 为空时作为全年默认值
     // anchorMonth / anchorTaxable / anchorTaxPaid 为从个税 APP 抄录的校准锚点
     tax: {
       rate: 10,
+      // 旧版全年每月固定额度：specialDeductions 为空时作为全年默认值
       monthlyReduction: 0,
+      // 专项附加扣除记录：{ amount, startMonth: 'YYYY-MM'|'', endMonth: 'YYYY-MM'|'' }
+      // startMonth 为空表示从当年 1 月起；endMonth 为空表示长期有效
+      specialDeductions: [],
       anchorMonth: '',
       // 从个税 APP 抄录的累计收入（选填，用于推算累计应纳税所得额）
       anchorIncome: null,

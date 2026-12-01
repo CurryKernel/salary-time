@@ -236,13 +236,30 @@
         <section class="group">
           <h3>个税</h3>
           <div class="field-row">
-            <span class="field-label">专项附加扣除（每月）</span>
-            <span class="input-box compact">
-              <span class="prefix">¥</span>
-              <input id="taxReduction" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
-            </span>
+            <span class="field-label">专项附加扣除 <em>可按月份分段</em></span>
+            <b class="readonly-value" id="taxReductionPreview">¥0.00 / 月</b>
           </div>
-          <p class="hint">即个税 APP 中的专项附加扣除（子女教育 / 房贷利息 / 赡养老人等）每月合计额度，请按 <b>个人所得税 APP → 专项附加扣除填报</b> 的每月总额填写。</p>
+          <div class="raise-form">
+            <label class="field">
+              <span class="field-label">每月额度</span>
+              <span class="input-box">
+                <span class="prefix">¥</span>
+                <input id="taxReduction" type="number" min="0" step="100" inputmode="decimal" autocomplete="off">
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">开始月份</span>
+              <span class="input-box"><input id="taxReductionStart" type="month" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">结束月份 <em>选填</em></span>
+              <span class="input-box"><input id="taxReductionEnd" type="month" autocomplete="off"></span>
+            </label>
+            <button type="button" class="btn add" id="taxReductionAddBtn">添加抵扣记录</button>
+          </div>
+          <ul class="raise-list" id="taxReductionList"></ul>
+          <p class="hint overtime-error" id="taxReductionError" hidden></p>
+          <p class="hint">默认从当年 1 月起全年每月抵扣；如果从 10 月才开始抵扣赡养老人等，请把开始月份改为 10 月。结束月份留空表示长期有效，多条记录会累加。</p>
 
           <div class="field-row">
             <span class="field-label">个税收入详情校准 <em>从个税 APP 抄录一次即可</em></span>

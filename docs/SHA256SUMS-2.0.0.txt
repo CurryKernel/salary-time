@@ -1,3 +1,3 @@
-c7c802392a845e83866e2427b5ffa8ebbfb8dc381a894c46326b164ab7b9220c  SalaryTime-Setup-2.0.0.exe
-3e0a1c4e3bb7ee42ace0ecf2e3f390a5eb9b19122d3e9b4567b8ab2abc7e8e23  SalaryTime-Portable-2.0.0.exe
-1ad9003b4b800559f0531b95d0f858c12e51a88503ea096ec40ae8770538f0c3  SalaryTime-2.0.0-arm64.dmg
+04c110da32dfffaf92019b0c05b79006c0e82b8aa65964bf26dbed62757c9211  SalaryTime-Setup-2.0.0.exe
+19510da758865b94f38120660c4dac6d2231c48452db80de01c9147e6db50ca8  SalaryTime-Portable-2.0.0.exe
+2a75d56740adbf7f2bc295db72c0aa956c0e1de1dbee0d98d1da0036b41ca5dc  SalaryTime-2.0.0-arm64.dmg

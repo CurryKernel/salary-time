@@ -361,6 +361,76 @@ test('个税：专项附加扣除（每月）增加后个税减少', () => {
   near(result.netMonthly, 18920);
 });
 
+test('个税：专项附加扣除从 10 月才开始，1-9 月不抵扣', () => {
+  const s = settings({
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      specialDeductions: [
+        { amount: 2000, startMonth: '2026-10', endMonth: '' }
+      ]
+    }
+  });
+  const september = calc.compute(new Date(2026, 8, 28, 12), s);
+  near(september.taxReduction, 0);
+  near(september.taxBase, 16900);
+  near(september.taxAmount, 2500);
+
+  const october = calc.compute(new Date(2026, 9, 28, 12), s);
+  near(october.taxReduction, 2000);
+  near(october.taxBase, 14900);
+  near(october.taxCumulativeTaxable, 167000);
+  near(october.taxCumulativeTax, 16480);
+  near(october.taxAmount, 2980);
+
+  const november = calc.compute(new Date(2026, 10, 28, 12), s);
+  near(november.taxReduction, 2000);
+  near(november.taxCumulativeTaxable, 181900);
+  near(november.taxAmount, 2980);
+});
+
+test('个税：多条专项附加扣除按月份累加，结束月份后停止', () => {
+  const s = settings({
+    tax: {
+      rate: 10,
+      monthlyReduction: 0,
+      specialDeductions: [
+        { amount: 1000, startMonth: '2026-01', endMonth: '' },
+        { amount: 500, startMonth: '2026-10', endMonth: '2026-11' }
+      ]
+    }
+  });
+  const normalized = calc.normalizeSettings(s);
+  near(calc.specialDeductionForMonthNormalized(normalized, 2026, 0), 1000);
+  near(calc.specialDeductionForMonthNormalized(normalized, 2026, 8), 1000);
+  near(calc.specialDeductionForMonthNormalized(normalized, 2026, 9), 1500);
+  near(calc.specialDeductionForMonthNormalized(normalized, 2026, 10), 1500);
+  near(calc.specialDeductionForMonthNormalized(normalized, 2026, 11), 1000);
+
+  const december = calc.compute(new Date(2026, 11, 28, 12), s);
+  near(december.taxReduction, 1000);
+  near(december.taxBase, 15900);
+});
+
+test('专项附加扣除记录：排序、非法记录与旧版全年额度兼容', () => {
+  const normalized = calc.normalizeSpecialDeductions([
+    { amount: 500, startMonth: '2026-10', endMonth: '2026-11' },
+    { amount: 1000, startMonth: '2026-01', endMonth: '' },
+    { amount: 300, startMonth: '2026-12', endMonth: '2026-01' },
+    { amount: 0, startMonth: '2026-01' },
+    { amount: -100, startMonth: '2026-01' }
+  ]);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].startMonth, '2026-01');
+  assert.equal(normalized[1].startMonth, '2026-10');
+
+  const legacy = calc.normalizeSettings(settings({
+    tax: { rate: 10, monthlyReduction: 2000 }
+  }));
+  near(calc.specialDeductionForMonthNormalized(legacy, 2026, 0), 2000);
+  near(calc.specialDeductionForMonthNormalized(legacy, 2026, 11), 2000);
+});
+
 test('党费：在个税后扣除，不影响计税基数', () => {
   const s = settings({ partyDues: 150 });
   const result = calc.compute(new Date(2026, 10, 11, 10, 0, 0), s);
