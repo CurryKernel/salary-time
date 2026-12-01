@@ -605,7 +605,7 @@ async function main() {
     previewLabel: document.getElementById('previewOvertimeLabel').textContent
   })`);
   ok('添加周末加班日', state.count === 1, state.text);
-  ok('未勾选转调休时加班金额计入本月预计预览',
+  ok('未勾选转调休时显示下月发放的加班金额',
     /^¥(?!0\.00$)[\d,]+\.\d{2}$/.test(state.previewOvertime) && state.previewLabel.includes('1 天'),
     state.previewOvertime + ' / ' + state.previewLabel);
   ok('加班日已持久化',
