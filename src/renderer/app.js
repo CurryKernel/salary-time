@@ -124,6 +124,13 @@
     taxAnchorTaxable: $('taxAnchorTaxable'),
     taxAnchorTaxPaid: $('taxAnchorTaxPaid'),
     taxBanner: $('taxBanner'),
+    taxBannerOpenBtn: $('taxBannerOpenBtn'),
+    taxCalibrationOpenBtn: $('taxCalibrationOpenBtn'),
+    taxCalibrationModal: $('taxCalibrationModal'),
+    taxCalibrationCloseBtn: $('taxCalibrationCloseBtn'),
+    taxCalibrationCancelBtn: $('taxCalibrationCancelBtn'),
+    taxCalibrationSaveBtn: $('taxCalibrationSaveBtn'),
+    taxCalibrationError: $('taxCalibrationError'),
     taxCalibrationStatus: $('taxCalibrationStatus'),
     taxCumulativePreview: $('taxCumulativePreview'),
     taxRatePreview: $('taxRatePreview'),
@@ -637,6 +644,10 @@
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      if (ui.taxCalibrationModal && !ui.taxCalibrationModal.hidden) {
+        closeTaxCalibration();
+        return;
+      }
       if (view === 'settings') closeSettings();
       else if (view === 'payslip') closePayslip();
     });
@@ -1244,33 +1255,120 @@
     commit({ tax: Object.assign({}, settings.tax, changes) }, { refresh: true });
   }
 
+  function readTaxAnchorMonth() {
+    const value = /^\d{4}-(0[1-9]|1[0-2])$/.test(ui.taxAnchorMonth.value)
+      ? ui.taxAnchorMonth.value : '';
+    // 校准月份不能晚于当前月：个税 APP 只能查到已发生月份
+    return value && value <= currentMonthKey() ? value : '';
+  }
+
+  function openTaxCalibration() {
+    if (!ui.taxCalibrationModal) return;
+    const tax = settings.tax || {};
+    ui.taxAnchorMonth.value = tax.anchorMonth || currentMonthKey();
+    ui.taxAnchorMonth.max = currentMonthKey();
+    ui.taxAnchorIncome.value = tax.anchorIncome == null ? '' : trimNumber(tax.anchorIncome);
+    ui.taxAnchorTaxable.value = tax.anchorTaxable == null ? '' : trimNumber(tax.anchorTaxable);
+    ui.taxAnchorTaxPaid.value = tax.anchorTaxPaid == null ? '' : trimNumber(tax.anchorTaxPaid);
+    clearTaxCalibrationError();
+    ui.taxCalibrationModal.hidden = false;
+    if (ui.taxAnchorMonth.focus) ui.taxAnchorMonth.focus();
+  }
+
+  function closeTaxCalibration() {
+    if (!ui.taxCalibrationModal) return;
+    ui.taxCalibrationModal.hidden = true;
+    clearTaxCalibrationError();
+  }
+
+  function readOptionalTaxAmount(input) {
+    const raw = input.value.trim();
+    if (raw === '') return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.min(1e12, value) : NaN;
+  }
+
+  function saveTaxCalibration() {
+    const month = readTaxAnchorMonth();
+    if (!month) {
+      showTaxCalibrationError('请选择有效的校准月份（不能晚于当前月）');
+      return;
+    }
+    const income = readOptionalTaxAmount(ui.taxAnchorIncome);
+    const taxable = readOptionalTaxAmount(ui.taxAnchorTaxable);
+    const taxPaid = readOptionalTaxAmount(ui.taxAnchorTaxPaid);
+    if (Number.isNaN(income) || Number.isNaN(taxable) || Number.isNaN(taxPaid)) {
+      showTaxCalibrationError('金额需为不小于 0 的数字');
+      return;
+    }
+    if (income == null && taxable == null) {
+      showTaxCalibrationError('请至少填写累计收入或累计应纳税所得额');
+      return;
+    }
+    if (taxPaid == null) {
+      showTaxCalibrationError('请填写截至校准月累计已预扣税额');
+      return;
+    }
+    commit({
+      tax: Object.assign({}, settings.tax, {
+        anchorMonth: month,
+        anchorIncome: income,
+        anchorTaxable: taxable,
+        anchorTaxPaid: taxPaid
+      })
+    }, { refresh: true });
+    closeTaxCalibration();
+  }
+
+  function showTaxCalibrationError(message) {
+    if (!ui.taxCalibrationError) return;
+    ui.taxCalibrationError.textContent = message;
+    ui.taxCalibrationError.hidden = false;
+  }
+
+  function clearTaxCalibrationError() {
+    if (!ui.taxCalibrationError) return;
+    ui.taxCalibrationError.hidden = true;
+    ui.taxCalibrationError.textContent = '';
+  }
+
   function bindTaxCalibration() {
     if (!ui.taxAnchorMonth) return;
 
-    const readAnchorMonth = () => {
-      const value = /^\d{4}-(0[1-9]|1[0-2])$/.test(ui.taxAnchorMonth.value)
-        ? ui.taxAnchorMonth.value : '';
-      // 校准月份不能晚于当前月：个税 APP 只能查到已发生月份
-      return value && value <= currentMonthKey() ? value : '';
-    };
-
     ui.taxAnchorMonth.addEventListener('change', () => {
-      const value = readAnchorMonth();
-      if (!value && ui.taxAnchorMonth.value) {
-        ui.taxAnchorMonth.value = (settings.tax && settings.tax.anchorMonth) || '';
-        return;
-      }
+      const value = readTaxAnchorMonth();
+      if (!value && ui.taxAnchorMonth.value) return;
       patchTax({ anchorMonth: value });
     });
     ui.taxAnchorMonth.addEventListener('blur', () => {
-      const value = readAnchorMonth();
-      if (!value) ui.taxAnchorMonth.value = (settings.tax && settings.tax.anchorMonth) || '';
+      const value = readTaxAnchorMonth();
       patchTax({ anchorMonth: value });
     });
 
     bindOptionalAmount(ui.taxAnchorIncome, 'anchorIncome');
     bindOptionalAmount(ui.taxAnchorTaxable, 'anchorTaxable');
     bindOptionalAmount(ui.taxAnchorTaxPaid, 'anchorTaxPaid');
+
+    if (ui.taxBannerOpenBtn) ui.taxBannerOpenBtn.addEventListener('click', openTaxCalibration);
+    if (ui.taxCalibrationOpenBtn) {
+      ui.taxCalibrationOpenBtn.addEventListener('click', openTaxCalibration);
+    }
+    if (ui.taxCalibrationCloseBtn) {
+      ui.taxCalibrationCloseBtn.addEventListener('click', closeTaxCalibration);
+    }
+    if (ui.taxCalibrationCancelBtn) {
+      ui.taxCalibrationCancelBtn.addEventListener('click', closeTaxCalibration);
+    }
+    if (ui.taxCalibrationSaveBtn) {
+      ui.taxCalibrationSaveBtn.addEventListener('click', saveTaxCalibration);
+    }
+    if (ui.taxCalibrationModal) {
+      ui.taxCalibrationModal.addEventListener('click', (event) => {
+        if (event.target === ui.taxCalibrationModal) closeTaxCalibration();
+      });
+    }
+    [ui.taxAnchorMonth, ui.taxAnchorIncome, ui.taxAnchorTaxable, ui.taxAnchorTaxPaid]
+      .forEach((input) => input.addEventListener('input', clearTaxCalibrationError));
   }
 
   function bindOptionalAmount(input, key) {
@@ -1728,6 +1826,7 @@
 
   function closeSettings() {
     if (view !== 'settings') return;
+    closeTaxCalibration();
     view = 'widget';
     ui.settingsView.hidden = true;
     ui.mainView.hidden = false;

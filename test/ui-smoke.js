@@ -179,30 +179,38 @@ async function main() {
     state.rest1Start === '12:00' && state.rest1End === '13:30' &&
     state.rest2Start === '18:00' && state.rest2End === '18:30');
 
-  // 个税校准
+  // 个税校准窗口
+  await run(`document.getElementById('taxBannerOpenBtn').click()`);
+  await sleep(250);
+  state = await run(`({
+    modalHidden: document.getElementById('taxCalibrationModal').hidden,
+    monthMax: document.getElementById('taxAnchorMonth').max,
+    monthValue: document.getElementById('taxAnchorMonth').value
+  })`);
+  ok('顶部提示可直接打开个税校准窗口',
+    state.modalHidden === false && state.monthMax.length === 7 && state.monthValue.length === 7,
+    state.modalHidden + ' / ' + state.monthMax + ' / ' + state.monthValue);
+
   await run(`(() => {
-    const now = new Date();
-    const month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
-    const anchorMonth = document.getElementById('taxAnchorMonth');
-    anchorMonth.value = month;
-    anchorMonth.dispatchEvent(new Event('change', { bubbles: true }));
     const taxable = document.getElementById('taxAnchorTaxable');
     taxable.value = '100000';
     taxable.dispatchEvent(new Event('input', { bubbles: true }));
     const paid = document.getElementById('taxAnchorTaxPaid');
     paid.value = '5000';
     paid.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('taxCalibrationSaveBtn').click();
   })()`);
   await sleep(800);
   state = await run(`({
+    modalHidden: document.getElementById('taxCalibrationModal').hidden,
     bannerHidden: document.getElementById('taxBanner').hidden,
     status: document.getElementById('taxCalibrationStatus').textContent,
     cumulative: document.getElementById('taxCumulativePreview').textContent,
     rate: document.getElementById('taxRatePreview').textContent
   })`);
-  ok('填写个税校准后显示已校准并隐藏提示',
-    state.bannerHidden === true && state.status === '已校准',
-    state.bannerHidden + ' / ' + state.status);
+  ok('校准窗口保存后关闭并显示已校准',
+    state.modalHidden === true && state.bannerHidden === true && state.status === '已校准',
+    state.modalHidden + ' / ' + state.bannerHidden + ' / ' + state.status);
   ok('个税预览显示累计应纳税所得额与预扣率',
     state.cumulative === '¥100,000.00' && state.rate === '10%',
     state.cumulative + ' / ' + state.rate);
@@ -211,21 +219,25 @@ async function main() {
 
   // 只填累计收入时自动推算应纳税所得额
   await run(`(() => {
+    document.getElementById('taxCalibrationOpenBtn').click();
     const taxable = document.getElementById('taxAnchorTaxable');
     taxable.value = '';
     taxable.dispatchEvent(new Event('input', { bubbles: true }));
     const income = document.getElementById('taxAnchorIncome');
     income.value = '120000';
     income.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('taxCalibrationSaveBtn').click();
   })()`);
   await sleep(800);
   state = await run(`({
+    modalHidden: document.getElementById('taxCalibrationModal').hidden,
     status: document.getElementById('taxCalibrationStatus').textContent,
     cumulative: document.getElementById('taxCumulativePreview').textContent,
     rate: document.getElementById('taxRatePreview').textContent
   })`);
-  ok('只填累计收入也能完成个税校准',
-    state.status === '已校准' && state.cumulative !== '¥0.00' && /^\d+(\.\d+)?%$/.test(state.rate),
+  ok('再次打开可修改校准，只填累计收入也能完成',
+    state.modalHidden === true && state.status === '已校准' &&
+    state.cumulative !== '¥0.00' && /^\d+(\.\d+)?%$/.test(state.rate),
     state.status + ' / ' + state.cumulative + ' / ' + state.rate);
   ok('累计收入已持久化',
     calls.saves.some((p) => p.tax && p.tax.anchorIncome === 120000));

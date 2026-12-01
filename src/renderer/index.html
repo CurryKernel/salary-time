@@ -116,7 +116,8 @@
     <main class="view settings-view" id="settingsView" hidden>
       <div class="settings-scroll">
         <p class="tax-banner" id="taxBanner" hidden>
-          未校准个税：历史月份按当前配置模拟，可能与实际有出入。可填写个税 APP 的收入详情与已扣税额进行校准。
+          个税尚未校准，历史月份按当前配置模拟。请填写个税 APP 的收入详情与已扣税额。
+          <button type="button" class="btn mini" id="taxBannerOpenBtn">填写校准</button>
         </p>
         <section class="group">
           <h3>薪资设置</h3>
@@ -246,35 +247,9 @@
           <div class="field-row">
             <span class="field-label">个税收入详情校准 <em>从个税 APP 抄录一次即可</em></span>
             <b class="readonly-value" id="taxCalibrationStatus">未校准</b>
+            <button type="button" class="btn mini" id="taxCalibrationOpenBtn">填写 / 修改</button>
           </div>
-          <div class="grid2">
-            <label class="field">
-              <span class="field-label">校准月份</span>
-              <span class="input-box"><input id="taxAnchorMonth" type="month" autocomplete="off"></span>
-            </label>
-            <label class="field">
-              <span class="field-label">累计收入（选填）</span>
-              <span class="input-box">
-                <span class="prefix">¥</span>
-                <input id="taxAnchorIncome" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
-              </span>
-            </label>
-            <label class="field">
-              <span class="field-label">累计应纳税所得额</span>
-              <span class="input-box">
-                <span class="prefix">¥</span>
-                <input id="taxAnchorTaxable" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
-              </span>
-            </label>
-            <label class="field">
-              <span class="field-label">截至校准月累计已预扣税额</span>
-              <span class="input-box">
-                <span class="prefix">¥</span>
-                <input id="taxAnchorTaxPaid" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
-              </span>
-            </label>
-          </div>
-          <p class="hint">请打开 <b>个人所得税 APP → 办税 → 收入纳税明细查询（或“收入”页）</b>，选择最新一期月份，抄录其中的「累计收入」「累计应纳税所得额」和「累计已预扣税额」。只填累计收入时，程序会按本地五险一金与专项附加扣除推算应纳税所得额；直接填累计应纳税所得额更准确。之后的月份由程序按本地配置逐月滚算。</p>
+          <p class="hint">点击「填写 / 修改」打开校准窗口，填写校准月份、累计收入、累计应纳税所得额和截至校准月累计已预扣税额。只填累计收入时，程序会按本地五险一金与专项附加扣除推算应纳税所得额；直接填累计应纳税所得额更准确。</p>
 
           <div class="field-row">
             <span class="field-label">每月减除费用</span>
@@ -540,6 +515,50 @@
         <button type="button" class="btn ghost" id="payslipBackBtn">返回主界面</button>
       </footer>
     </main>
+
+    <!-- 个税校准窗口 -->
+    <div class="modal-backdrop" id="taxCalibrationModal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="taxCalibrationTitle">
+        <div class="modal-head">
+          <h3 id="taxCalibrationTitle">个税收入详情校准</h3>
+          <button type="button" class="modal-close" id="taxCalibrationCloseBtn" aria-label="关闭">×</button>
+        </div>
+        <p class="hint">请打开 <b>个人所得税 APP → 办税 → 收入纳税明细查询（或“收入”页）</b>，选择最新一期月份，抄录以下数据。只填累计收入时，程序会按本地五险一金与专项附加扣除推算应纳税所得额。</p>
+        <div class="grid2">
+          <label class="field">
+            <span class="field-label">校准月份</span>
+            <span class="input-box"><input id="taxAnchorMonth" type="month" autocomplete="off"></span>
+          </label>
+          <label class="field">
+            <span class="field-label">累计收入（选填）</span>
+            <span class="input-box">
+              <span class="prefix">¥</span>
+              <input id="taxAnchorIncome" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">累计应纳税所得额</span>
+            <span class="input-box">
+              <span class="prefix">¥</span>
+              <input id="taxAnchorTaxable" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">截至校准月累计已预扣税额</span>
+            <span class="input-box">
+              <span class="prefix">¥</span>
+              <input id="taxAnchorTaxPaid" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off">
+            </span>
+          </label>
+        </div>
+        <p class="hint">校准月份不能晚于当前月；累计收入、累计应纳税所得额至少填写一项，累计已预扣税额必填。之后的月份由程序按本地配置逐月滚算。</p>
+        <p class="hint overtime-error" id="taxCalibrationError" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="taxCalibrationCancelBtn">取消</button>
+          <button type="button" class="btn primary" id="taxCalibrationSaveBtn">保存校准</button>
+        </div>
+      </div>
+    </div>
 
     <div class="money-rain" id="moneyRain" hidden><canvas id="moneyCanvas"></canvas></div>
   </div>
